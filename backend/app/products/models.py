@@ -3,6 +3,8 @@ from django.conf import settings
 import uuid
 import json
 
+from .dpp_schemas import DPP_CATEGORY_CHOICES
+
 
 class Item(models.Model):
     """\
@@ -70,6 +72,75 @@ class Item(models.Model):
         blank=True,
         verbose_name='GTIN',
         help_text='Global Trade Item Number'
+    )
+
+    # ------------------------------------------------------------------
+    # Champs réglementaires DPP (ESPR) — socle transversal
+    # ------------------------------------------------------------------
+    # Catégorie DPP : pilote le schéma sectoriel (voir products/dpp_schemas.py)
+    dpp_category = models.CharField(
+        max_length=32,
+        choices=DPP_CATEGORY_CHOICES,
+        default='GENERIC',
+        verbose_name='Catégorie DPP (secteur)'
+    )
+    commodity_code = models.CharField(
+        max_length=20, blank=True,
+        verbose_name='Code marchandise (HS/TARIC)'
+    )
+    # Rôle de l'opérateur pour CE produit (surcharge le rôle par défaut du compte).
+    # Vide => on utilise Company.operator_role.
+    operator_role = models.CharField(
+        max_length=20, blank=True,
+        choices=[
+            ('MANUFACTURER', 'Fabricant'),
+            ('IMPORTER', 'Importateur'),
+            ('AUTHORISED_REP', 'Mandataire (représentant autorisé)'),
+            ('DISTRIBUTOR', 'Distributeur'),
+        ],
+        verbose_name="Rôle de l'opérateur (ce produit)",
+        help_text="Laisser vide pour utiliser le rôle par défaut du compte."
+    )
+    # Substances préoccupantes : liste de {name, cas_number, ec_number, concentration, location, hazard_class}
+    substances_of_concern = models.JSONField(
+        default=list, blank=True,
+        verbose_name='Substances préoccupantes',
+        help_text='Liste d\'objets {name, cas_number, concentration, location, hazard_class}'
+    )
+    # Contenu recyclé : {"overall": 30, "aluminium": 50}
+    recycled_content = models.JSONField(
+        default=dict, blank=True, verbose_name='Contenu recyclé (%)'
+    )
+    # Empreinte : {value, unit, methodology, scope}
+    carbon_footprint = models.JSONField(
+        default=dict, blank=True, verbose_name='Empreinte carbone / environnementale'
+    )
+    # Durabilité : {expected_lifetime, unit, warranty}
+    durability = models.JSONField(
+        default=dict, blank=True, verbose_name='Durabilité'
+    )
+    # Réparabilité : {score, scale, spare_parts_availability, spare_parts_until}
+    repairability = models.JSONField(
+        default=dict, blank=True, verbose_name='Réparabilité'
+    )
+    repair_instructions = models.TextField(blank=True, verbose_name='Instructions de réparation')
+    maintenance_instructions = models.TextField(blank=True, verbose_name='Instructions d\'entretien')
+    disassembly_instructions = models.TextField(blank=True, verbose_name='Instructions de démontage')
+    end_of_life_instructions = models.TextField(blank=True, verbose_name='Fin de vie')
+    recycling_instructions = models.TextField(blank=True, verbose_name='Recyclage / tri')
+    # Documentation de conformité : liste de {type, identifier, url}
+    conformity_documentation = models.JSONField(
+        default=list, blank=True, verbose_name='Documentation de conformité'
+    )
+    # Champs spécifiques au secteur (pilotés par dpp_category via le registre)
+    specific_fields = models.JSONField(
+        default=dict, blank=True, verbose_name='Champs spécifiques (secteur)'
+    )
+    data_carrier_type = models.CharField(
+        max_length=16,
+        choices=[('QR', 'QR code'), ('DATAMATRIX', 'Data Matrix'), ('NFC', 'NFC'), ('RFID', 'RFID')],
+        default='QR',
+        verbose_name='Support de données'
     )
 
     def save(self, *args, **kwargs):
@@ -178,6 +249,22 @@ def _serialize_item_tree(item: 'Item', visited=None):
         "model_number": getattr(item, 'model_number', ''),
         "material_composition": item.material_composition,
         "certifications": item.certifications,
+        # --- Champs réglementaires DPP (gelés dans le snapshot) ---
+        "dpp_category": getattr(item, 'dpp_category', 'GENERIC'),
+        "commodity_code": getattr(item, 'commodity_code', ''),
+        "substances_of_concern": getattr(item, 'substances_of_concern', []),
+        "recycled_content": getattr(item, 'recycled_content', {}),
+        "carbon_footprint": getattr(item, 'carbon_footprint', {}),
+        "durability": getattr(item, 'durability', {}),
+        "repairability": getattr(item, 'repairability', {}),
+        "repair_instructions": getattr(item, 'repair_instructions', ''),
+        "maintenance_instructions": getattr(item, 'maintenance_instructions', ''),
+        "disassembly_instructions": getattr(item, 'disassembly_instructions', ''),
+        "end_of_life_instructions": getattr(item, 'end_of_life_instructions', ''),
+        "recycling_instructions": getattr(item, 'recycling_instructions', ''),
+        "conformity_documentation": getattr(item, 'conformity_documentation', []),
+        "specific_fields": getattr(item, 'specific_fields', {}),
+        "data_carrier_type": getattr(item, 'data_carrier_type', 'QR'),
         "components": [
             _serialize_item_tree(child, visited=visited) for child in item.components.all()
         ],

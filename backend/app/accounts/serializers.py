@@ -35,8 +35,15 @@ class CompanySerializer(serializers.ModelSerializer):
     has_password = serializers.SerializerMethodField()
     class Meta:
         model = Company
-        fields = ['id', 'email', 'company_name', 'company_registration', 'status', 'is_staff', 'has_password']
-        read_only_fields = ['id', 'status', 'is_staff']
+        fields = [
+            'id', 'email', 'company_name', 'company_registration', 'status', 'is_staff', 'has_password',
+            # Opérateur économique responsable (DPP / ESPR) — éditable
+            'legal_name', 'operator_role', 'eori_number', 'vat_number',
+            'contact_email', 'operator_phone', 'operator_website',
+            'operator_address_line1', 'operator_address_line2',
+            'operator_postal_code', 'operator_city', 'operator_country',
+        ]
+        read_only_fields = ['id', 'status', 'is_staff', 'email', 'company_name']
     def get_has_password(self, obj):
         return obj.has_usable_password()
 

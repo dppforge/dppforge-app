@@ -224,6 +224,126 @@ const PublicProductView = () => {
                 </Card.Body>
             </Card>
 
+            {/* Opérateur économique responsable */}
+            {product_data.operator && (product_data.operator.legal_name || product_data.operator.city || product_data.operator.country) && (
+                <Card className="mt-5 border-0 shadow-sm p-3">
+                    <Card.Header className="bg-transparent border-0 py-3">
+                        <h5 className="mb-0 fw-bold">Opérateur économique responsable</h5>
+                    </Card.Header>
+                    <Card.Body>
+                        <Row>
+                            <Col md={6}>
+                                <div className="fw-bold">{product_data.operator.legal_name}</div>
+                                {product_data.operator.role && <div className="small text-muted">{product_data.operator.role}</div>}
+                                <div className="small mt-2">
+                                    {product_data.operator.address_line1}{product_data.operator.address_line1 && <br />}
+                                    {[product_data.operator.postal_code, product_data.operator.city].filter(Boolean).join(' ')}
+                                    {product_data.operator.country && <> &bull; {product_data.operator.country}</>}
+                                </div>
+                            </Col>
+                            <Col md={6} className="small">
+                                {product_data.operator.email && <div>Email : {product_data.operator.email}</div>}
+                                {product_data.operator.phone && <div>Tél. : {product_data.operator.phone}</div>}
+                                {product_data.operator.eori_number && <div>EORI : {product_data.operator.eori_number}</div>}
+                                {product_data.operator.vat_number && <div>TVA : {product_data.operator.vat_number}</div>}
+                                {product_data.operator.registration && <div>SIREN/SIRET : {product_data.operator.registration}</div>}
+                            </Col>
+                        </Row>
+                    </Card.Body>
+                </Card>
+            )}
+
+            {/* Cycle de vie, durabilité & réparabilité */}
+            {(product_data.repairability?.score || product_data.durability?.expected_lifetime || product_data.carbon_footprint?.value
+                || (product_data.recycled_content && Object.keys(product_data.recycled_content).length > 0)
+                || product_data.maintenance_instructions || product_data.repair_instructions
+                || product_data.end_of_life_instructions || product_data.recycling_instructions || product_data.disassembly_instructions) && (
+                <Card className="mt-5 border-0 shadow-sm p-3">
+                    <Card.Header className="bg-transparent border-0 py-3">
+                        <h5 className="mb-0 fw-bold">Durabilité, réparabilité & fin de vie</h5>
+                    </Card.Header>
+                    <Card.Body>
+                        <Row className="mb-2">
+                            {product_data.repairability?.score && (
+                                <Col md={3}><div className="small text-uppercase text-muted">Réparabilité</div><div className="fw-bold">{product_data.repairability.score}</div></Col>
+                            )}
+                            {product_data.durability?.expected_lifetime && (
+                                <Col md={3}><div className="small text-uppercase text-muted">Durée de vie</div><div className="fw-bold">{product_data.durability.expected_lifetime} {product_data.durability.unit}</div></Col>
+                            )}
+                            {product_data.carbon_footprint?.value && (
+                                <Col md={3}><div className="small text-uppercase text-muted">Empreinte carbone</div><div className="fw-bold">{product_data.carbon_footprint.value} {product_data.carbon_footprint.unit}</div></Col>
+                            )}
+                            {product_data.recycled_content?.overall != null && (
+                                <Col md={3}><div className="small text-uppercase text-muted">Contenu recyclé</div><div className="fw-bold">{product_data.recycled_content.overall}%</div></Col>
+                            )}
+                        </Row>
+                        {product_data.maintenance_instructions && <p className="mb-2"><strong>Entretien :</strong> {product_data.maintenance_instructions}</p>}
+                        {product_data.repair_instructions && <p className="mb-2"><strong>Réparation :</strong> {product_data.repair_instructions}</p>}
+                        {product_data.disassembly_instructions && <p className="mb-2"><strong>Démontage :</strong> {product_data.disassembly_instructions}</p>}
+                        {product_data.end_of_life_instructions && <p className="mb-2"><strong>Fin de vie :</strong> {product_data.end_of_life_instructions}</p>}
+                        {product_data.recycling_instructions && <p className="mb-0"><strong>Recyclage :</strong> {product_data.recycling_instructions}</p>}
+                    </Card.Body>
+                </Card>
+            )}
+
+            {/* Substances préoccupantes */}
+            {product_data.substances_of_concern && product_data.substances_of_concern.length > 0 && (
+                <Card className="mt-5 border-0 shadow-sm p-3">
+                    <Card.Header className="bg-transparent border-0 py-3">
+                        <h5 className="mb-0 fw-bold">Substances préoccupantes</h5>
+                    </Card.Header>
+                    <Card.Body>
+                        <Table responsive className="mb-0">
+                            <thead><tr><th>Nom</th><th>N° CAS</th><th>Concentration</th><th>Localisation</th></tr></thead>
+                            <tbody>
+                                {product_data.substances_of_concern.map((s, idx) => (
+                                    <tr key={idx}><td>{s.name}</td><td>{s.cas_number || '-'}</td><td>{s.concentration || '-'}</td><td>{s.location || '-'}</td></tr>
+                                ))}
+                            </tbody>
+                        </Table>
+                    </Card.Body>
+                </Card>
+            )}
+
+            {/* Données spécifiques au secteur */}
+            {product_data.specific_fields && Object.keys(product_data.specific_fields).length > 0 && (
+                <Card className="mt-5 border-0 shadow-sm p-3">
+                    <Card.Header className="bg-transparent border-0 py-3 d-flex align-items-center">
+                        <h5 className="mb-0 fw-bold">Données sectorielles</h5>
+                        {product_data.dpp_category && <Badge bg="secondary" className="ms-3">{product_data.dpp_category}</Badge>}
+                    </Card.Header>
+                    <Card.Body>
+                        <Table responsive className="mb-0">
+                            <tbody>
+                                {Object.entries(product_data.specific_fields).map(([k, v]) => (
+                                    <tr key={k}><th className="text-muted small text-uppercase" style={{ width: '40%' }}>{k}</th><td>{String(v)}</td></tr>
+                                ))}
+                            </tbody>
+                        </Table>
+                    </Card.Body>
+                </Card>
+            )}
+
+            {/* Documentation de conformité */}
+            {product_data.conformity_documentation && product_data.conformity_documentation.length > 0 && (
+                <Card className="mt-5 border-0 shadow-sm p-3">
+                    <Card.Header className="bg-transparent border-0 py-3">
+                        <h5 className="mb-0 fw-bold">Documentation de conformité</h5>
+                    </Card.Header>
+                    <Card.Body>
+                        <ul className="mb-0">
+                            {product_data.conformity_documentation.map((d, idx) => (
+                                <li key={idx}>
+                                    <strong>{d.type || 'Document'}</strong>
+                                    {d.identifier && <> — {d.identifier}</>}
+                                    {d.url && <> — <a href={d.url} target="_blank" rel="noopener noreferrer">consulter</a></>}
+                                </li>
+                            ))}
+                        </ul>
+                    </Card.Body>
+                </Card>
+            )}
+
             <Card className="mt-5 border-0 shadow-sm">
                 <Card.Header className="bg-transparent border-0 py-3 d-flex align-items-center">
                     <h5 className="mb-0 fw-bold">Données Structurées JSON-LD</h5>

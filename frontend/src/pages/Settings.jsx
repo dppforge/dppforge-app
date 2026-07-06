@@ -39,6 +39,16 @@ const Settings = () => {
     const [exportLoading, setExportLoading] = useState(false);
     const [exportStatus, setExportStatus] = useState({ type: '', message: '' });
 
+    // Economic operator (DPP) state
+    const [operator, setOperator] = useState({
+        company_registration: '', legal_name: '', operator_role: 'MANUFACTURER',
+        eori_number: '', vat_number: '', contact_email: '', operator_phone: '', operator_website: '',
+        operator_address_line1: '', operator_address_line2: '', operator_postal_code: '',
+        operator_city: '', operator_country: '',
+    });
+    const [operatorStatus, setOperatorStatus] = useState({ type: '', message: '' });
+    const [operatorLoading, setOperatorLoading] = useState(false);
+
     const toggleTheme = () => {
         const newTheme = !isDarkMode ? 'dark' : 'light';
         setIsDarkMode(!isDarkMode);
@@ -50,7 +60,47 @@ const Settings = () => {
     useEffect(() => {
         loadEmailAddresses();
         loadSocialAccounts();
+        loadOperatorProfile();
     }, []);
+
+    const loadOperatorProfile = async () => {
+        try {
+            const u = await authService.getCurrentUser();
+            setOperator((prev) => ({
+                company_registration: u.company_registration || '',
+                legal_name: u.legal_name || '',
+                operator_role: u.operator_role || 'MANUFACTURER',
+                eori_number: u.eori_number || '',
+                vat_number: u.vat_number || '',
+                contact_email: u.contact_email || '',
+                operator_phone: u.operator_phone || '',
+                operator_website: u.operator_website || '',
+                operator_address_line1: u.operator_address_line1 || '',
+                operator_address_line2: u.operator_address_line2 || '',
+                operator_postal_code: u.operator_postal_code || '',
+                operator_city: u.operator_city || '',
+                operator_country: u.operator_country || '',
+            }));
+        } catch (err) {
+            console.error('Failed to load operator profile:', err);
+        }
+    };
+
+    const handleSaveOperator = async (e) => {
+        e.preventDefault();
+        setOperatorLoading(true);
+        setOperatorStatus({ type: '', message: '' });
+        try {
+            await authService.updateProfile(operator);
+            setOperatorStatus({ type: 'success', message: 'Profil opérateur enregistré. Il sera intégré aux prochains DPP générés.' });
+        } catch (err) {
+            setOperatorStatus({ type: 'danger', message: err.response?.data?.detail || 'Erreur lors de l\'enregistrement du profil opérateur.' });
+        } finally {
+            setOperatorLoading(false);
+        }
+    };
+
+    const setOp = (key, value) => setOperator((prev) => ({ ...prev, [key]: value }));
 
     const loadEmailAddresses = async () => {
         try {
@@ -231,25 +281,159 @@ const Settings = () => {
             <Tabs defaultActiveKey="profile" id="settings-tabs" className="mb-3">
                 {/* Profile Tab */}
                 <Tab eventKey="profile" title="Profil">
-                    <Card>
+                    <Card className="mb-3">
                         <Card.Header>Informations de l'Entreprise</Card.Header>
                         <Card.Body>
-                            <Form>
-                                <Form.Group className="mb-3">
-                                    <Form.Label>Nom de l'entreprise</Form.Label>
-                                    <Form.Control type="text" value={user?.company_name || ''} readOnly disabled />
-                                </Form.Group>
-                                <Form.Group className="mb-3">
-                                    <Form.Label>Email principal</Form.Label>
-                                    <Form.Control type="email" value={user?.email || ''} readOnly disabled />
-                                </Form.Group>
-                                <Form.Group className="mb-3">
-                                    <Form.Label>Numéro SIREN/SIRET</Form.Label>
-                                    <Form.Control type="text" value={user?.company_registration || ''} readOnly disabled />
-                                </Form.Group>
-                                <Alert variant="info" className="mb-0">
-                                    Les informations de l'entreprise sont vérifiées et ne peuvent être modifiées qu'en contactant le support.
-                                </Alert>
+                            <Row>
+                                <Col md={6}>
+                                    <Form.Group className="mb-3">
+                                        <Form.Label>Nom de l'entreprise</Form.Label>
+                                        <Form.Control type="text" value={user?.company_name || ''} readOnly disabled />
+                                    </Form.Group>
+                                </Col>
+                                <Col md={6}>
+                                    <Form.Group className="mb-3">
+                                        <Form.Label>Email principal</Form.Label>
+                                        <Form.Control type="email" value={user?.email || ''} readOnly disabled />
+                                    </Form.Group>
+                                </Col>
+                            </Row>
+                            <Alert variant="info" className="mb-0 small">
+                                Le nom d'entreprise et l'email principal sont vérifiés. Utilisez les onglets dédiés pour changer d'email.
+                            </Alert>
+                        </Card.Body>
+                    </Card>
+
+                    <Card border="primary">
+                        <Card.Header className="d-flex align-items-center">
+                            Opérateur économique responsable
+                            <Badge bg="primary" className="ms-2">Obligatoire DPP / ESPR</Badge>
+                        </Card.Header>
+                        <Card.Body>
+                            {operatorStatus.message && <Alert variant={operatorStatus.type}>{operatorStatus.message}</Alert>}
+                            <Alert variant="light" className="small border">
+                                Ces informations identifient l'opérateur économique responsable du produit (fabricant, importateur ou mandataire UE).
+                                Elles sont <strong>gelées dans chaque Snapshot</strong> et intégrées au DPP généré (JSON-LD).
+                            </Alert>
+                            <Form onSubmit={handleSaveOperator}>
+                                <h6 className="text-muted text-uppercase small fw-bold mb-2">Identité légale</h6>
+                                <Row className="g-3 mb-4">
+                                    <Col md={6}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Raison sociale (opérateur)</Form.Label>
+                                            <Form.Control size="sm" type="text" value={operator.legal_name}
+                                                onChange={(e) => setOp('legal_name', e.target.value)}
+                                                placeholder="Nom légal complet" />
+                                        </Form.Group>
+                                    </Col>
+                                    <Col md={3}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Rôle par défaut</Form.Label>
+                                            <Form.Select size="sm" value={operator.operator_role} onChange={(e) => setOp('operator_role', e.target.value)}>
+                                                <option value="MANUFACTURER">Fabricant</option>
+                                                <option value="IMPORTER">Importateur</option>
+                                                <option value="AUTHORISED_REP">Mandataire</option>
+                                                <option value="DISTRIBUTOR">Distributeur</option>
+                                            </Form.Select>
+                                        </Form.Group>
+                                    </Col>
+                                    <Col md={3}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">SIREN/SIRET</Form.Label>
+                                            <Form.Control size="sm" type="text" value={operator.company_registration}
+                                                onChange={(e) => setOp('company_registration', e.target.value)} />
+                                        </Form.Group>
+                                    </Col>
+                                </Row>
+
+                                <h6 className="text-muted text-uppercase small fw-bold mb-2">Adresse (UE)</h6>
+                                <Row className="g-3 mb-4">
+                                    <Col md={8}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Adresse (ligne 1)</Form.Label>
+                                            <Form.Control size="sm" type="text" value={operator.operator_address_line1}
+                                                onChange={(e) => setOp('operator_address_line1', e.target.value)} />
+                                        </Form.Group>
+                                    </Col>
+                                    <Col md={4}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Adresse (ligne 2)</Form.Label>
+                                            <Form.Control size="sm" type="text" value={operator.operator_address_line2}
+                                                onChange={(e) => setOp('operator_address_line2', e.target.value)} />
+                                        </Form.Group>
+                                    </Col>
+                                    <Col md={3}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Code postal</Form.Label>
+                                            <Form.Control size="sm" type="text" value={operator.operator_postal_code}
+                                                onChange={(e) => setOp('operator_postal_code', e.target.value)} />
+                                        </Form.Group>
+                                    </Col>
+                                    <Col md={5}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Ville</Form.Label>
+                                            <Form.Control size="sm" type="text" value={operator.operator_city}
+                                                onChange={(e) => setOp('operator_city', e.target.value)} />
+                                        </Form.Group>
+                                    </Col>
+                                    <Col md={4}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Pays</Form.Label>
+                                            <Form.Control size="sm" type="text" value={operator.operator_country}
+                                                onChange={(e) => setOp('operator_country', e.target.value)}
+                                                placeholder="Ex: France" />
+                                        </Form.Group>
+                                    </Col>
+                                </Row>
+
+                                <h6 className="text-muted text-uppercase small fw-bold mb-2">Contact</h6>
+                                <Row className="g-3 mb-4">
+                                    <Col md={4}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Email de contact</Form.Label>
+                                            <Form.Control size="sm" type="email" value={operator.contact_email}
+                                                onChange={(e) => setOp('contact_email', e.target.value)} />
+                                        </Form.Group>
+                                    </Col>
+                                    <Col md={4}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Téléphone</Form.Label>
+                                            <Form.Control size="sm" type="text" value={operator.operator_phone}
+                                                onChange={(e) => setOp('operator_phone', e.target.value)} />
+                                        </Form.Group>
+                                    </Col>
+                                    <Col md={4}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Site web</Form.Label>
+                                            <Form.Control size="sm" type="url" value={operator.operator_website}
+                                                onChange={(e) => setOp('operator_website', e.target.value)} />
+                                        </Form.Group>
+                                    </Col>
+                                </Row>
+
+                                <h6 className="text-muted text-uppercase small fw-bold mb-2">Identifiants réglementaires (douanes / fiscal)</h6>
+                                <Row className="g-3 mb-4">
+                                    <Col md={6}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Numéro EORI (douanes)</Form.Label>
+                                            <Form.Control size="sm" type="text" value={operator.eori_number}
+                                                onChange={(e) => setOp('eori_number', e.target.value)} />
+                                        </Form.Group>
+                                    </Col>
+                                    <Col md={6}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Numéro de TVA intracom.</Form.Label>
+                                            <Form.Control size="sm" type="text" value={operator.vat_number}
+                                                onChange={(e) => setOp('vat_number', e.target.value)} />
+                                        </Form.Group>
+                                    </Col>
+                                </Row>
+
+                                <div className="border-top pt-3 text-end">
+                                    <Button variant="primary" type="submit" disabled={operatorLoading}>
+                                        {operatorLoading ? 'Enregistrement…' : 'Enregistrer le profil opérateur'}
+                                    </Button>
+                                </div>
                             </Form>
                         </Card.Body>
                     </Card>

@@ -1,15 +1,26 @@
 import React, { useState, useEffect } from 'react';
 import { Card, Form, Button, Row, Col, Alert, Badge, ListGroup, InputGroup, Modal } from 'react-bootstrap';
+import { FaExclamationTriangle } from 'react-icons/fa';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { productsService } from '../services/products';
-import ComponentForm from '../components/ComponentForm';
-import TagSuggestionInput from '../components/TagSuggestionInput';
+import ItemForm from '../components/ItemForm';
 import HelpTip from '../components/HelpTip';
-import {
-    EU_CERTIFICATION_SUGGESTIONS,
-    EU_REGULATORY_CATEGORIES,
-    FLAT_EU_CATEGORY_OPTIONS
-} from '../constants/regulatoryOptions';
+import { DPP_DEFAULTS, pickDpp } from '../constants/regulatoryOptions';
+
+// Libellés lisibles pour l'alerte de complétude.
+const MISSING_LABELS = {
+    name: 'Nom du produit',
+    gtin: 'GTIN / EAN',
+    manufacturer: 'Fabricant',
+    dpp_category: 'Catégorie DPP',
+    'operator.legal_name': 'Opérateur : raison sociale (→ Réglages)',
+    'operator.address': 'Opérateur : adresse/pays (→ Réglages)',
+};
+const labelForMissing = (key) => {
+    if (MISSING_LABELS[key]) return MISSING_LABELS[key];
+    if (key.startsWith('specific_fields.')) return `Champ sectoriel : ${key.replace('specific_fields.', '')}`;
+    return key;
+};
 
 const ProductForm = () => {
     const { id } = useParams();
@@ -20,16 +31,19 @@ const ProductForm = () => {
         name: '',
         description: '',
         gtin: '',
-        category: '',
         brand: '',
+        manufacturer: '',
         model_number: '',
         material_composition: {},
         certifications: [],
         components: [], // Array of IDs
+        // --- Champs réglementaires DPP ---
+        ...DPP_DEFAULTS,
     });
 
-    const [newMaterial, setNewMaterial] = useState('');
-    const [newPercent, setNewPercent] = useState('');
+    const [dppSchemas, setDppSchemas] = useState(null);
+    const [missingFields, setMissingFields] = useState([]);
+
     const [selectedComponents, setSelectedComponents] = useState([]);
     const [availableComponents, setAvailableComponents] = useState([]);
     const [searchTerm, setSearchTerm] = useState('');
@@ -53,11 +67,18 @@ const ProductForm = () => {
         certifications: [],
         origin_country: '',
         gtin: '',
+        ...DPP_DEFAULTS,
     });
 
     useEffect(() => {
         loadComponents();
     }, [id]);
+
+    useEffect(() => {
+        productsService.getDppSchemas()
+            .then(setDppSchemas)
+            .catch((err) => console.error('Erreur chargement schémas DPP', err));
+    }, []);
 
     // Load the product only once components are available, so selectedComponents can resolve.
     useEffect(() => {
@@ -83,13 +104,16 @@ const ProductForm = () => {
                 name: data.name,
                 description: data.description || '',
                 gtin: data.gtin || '',
-                category: data.category || '',
                 brand: data.brand || '',
+                manufacturer: data.manufacturer || '',
                 model_number: data.model_number || '',
                 material_composition: data.material_composition || {},
                 certifications: data.certifications || [],
                 components: data.components || [],
+                // --- Champs réglementaires DPP ---
+                ...pickDpp(data),
             });
+            setMissingFields(data.missing_required_fields || []);
             // New API returns only component IDs; use availableComponents cache to display chips.
             setSelectedComponents(
                 (data.components || []).map((cid) => availableComponents.find((c) => c.id === cid)).filter(Boolean)
@@ -138,59 +162,32 @@ const ProductForm = () => {
         }
     };
 
-    const addComponent = (comp) => {
-        setFormData((prev) => {
-            if (prev.components.includes(comp.id)) return prev;
-            return { ...prev, components: [...prev.components, comp.id] };
-        });
-        setSelectedComponents((prev) => {
-            if (prev.some((item) => item.id === comp.id)) return prev;
-            return [...prev, comp];
-        });
-        setSearchTerm('');
-    };
-
-    const removeComponent = (compId) => {
-        setFormData({
-            ...formData,
-            components: formData.components.filter(id => id !== compId)
-        });
-        setSelectedComponents(selectedComponents.filter(c => c.id !== compId));
-    };
-
-    const addMaterial = () => {
-        if (newMaterial && newPercent) {
-            setFormData({
-                ...formData,
-                material_composition: {
-                    ...formData.material_composition,
-                    [newMaterial]: parseInt(newPercent, 10)
-                }
-            });
-            setNewMaterial('');
-            setNewPercent('');
+    // Persiste la liste de composants du produit (uniquement si le produit existe déjà).
+    const persistComponents = async (newIds) => {
+        if (!isEdit || !id) return; // produit pas encore créé : rattachement à l'enregistrement
+        try {
+            await productsService.updateProduct(id, { ...formData, components: newIds });
+        } catch (err) {
+            setError("Le composant a été créé mais n'a pas pu être rattaché au produit. "
+                + "Cliquez sur « Enregistrer le brouillon » pour réessayer.");
         }
     };
 
-    const removeMaterial = (material) => {
-        const updated = { ...formData.material_composition };
-        delete updated[material];
-        setFormData({ ...formData, material_composition: updated });
+    const addComponent = (comp) => {
+        if (formData.components.includes(comp.id)) return;
+        const newIds = [...formData.components, comp.id];
+        setFormData((prev) => ({ ...prev, components: newIds }));
+        setSelectedComponents((prev) =>
+            prev.some((item) => item.id === comp.id) ? prev : [...prev, comp]);
+        setSearchTerm('');
+        persistComponents(newIds);
     };
 
-    const removeCertification = (cert) => {
-        setFormData({
-            ...formData,
-            certifications: formData.certifications.filter(c => c !== cert)
-        });
-    };
-
-    const addCertificationTag = (certification) => {
-        if (!certification || formData.certifications.includes(certification)) return;
-        setFormData((prev) => ({
-            ...prev,
-            certifications: [...prev.certifications, certification]
-        }));
+    const removeComponent = (compId) => {
+        const newIds = formData.components.filter((cid) => cid !== compId);
+        setFormData({ ...formData, components: newIds });
+        setSelectedComponents(selectedComponents.filter((c) => c.id !== compId));
+        persistComponents(newIds);
     };
 
     const handlePreventEnterSubmit = (e) => {
@@ -211,6 +208,7 @@ const ProductForm = () => {
             certifications: [],
             origin_country: '',
             gtin: '',
+            ...DPP_DEFAULTS,
         });
         setComponentError('');
     };
@@ -237,6 +235,9 @@ const ProductForm = () => {
             certifications: comp.certifications || [],
             origin_country: comp.origin_country || '',
             gtin: comp.gtin || '',
+            supplier: comp.supplier || '',
+            brand: comp.brand || '',
+            ...pickDpp(comp),
         });
         setShowComponentModal(true);
     };
@@ -283,7 +284,6 @@ const ProductForm = () => {
         : [];
 
     const isLocked = status === 'LOCKED';
-    const isKnownCategory = !formData.category || FLAT_EU_CATEGORY_OPTIONS.includes(formData.category);
 
     return (
         <div className="mb-5">
@@ -310,245 +310,86 @@ const ProductForm = () => {
             <Form onSubmit={(e) => handleSubmit(e, false)} onKeyDownCapture={handlePreventEnterSubmit}>
                 <Row>
                     <Col md={8}>
-                        <Card className="mb-4">
-                            <Card.Header className="py-3 fw-bold">Identification du modèle</Card.Header>
-                            <Card.Body>
-                                <Form.Group className="mb-3">
-                                    <Form.Label className="fw-medium">Nom commercial du produit *</Form.Label>
-                                    <Form.Control
-                                        type="text"
-                                        value={formData.name}
-                                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                                        required
-                                        disabled={isLocked}
-                                        placeholder="Ex: Vélo Électrique E-Flow"
-                                        aria-required="true"
-                                    />
-                                </Form.Group>
-
-                                <Form.Group className="mb-4">
-                                    <Form.Label className="fw-medium">Description</Form.Label>
-                                    <Form.Control
-                                        as="textarea"
-                                        rows={3}
-                                        value={formData.description}
-                                        onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                                        disabled={isLocked}
-                                    />
-                                </Form.Group>
-
-                                <Row>
-                                    <Col md={6}>
-                                        <Form.Group className="mb-3">
-                                            <Form.Label className="fw-medium">GTIN / EAN *</Form.Label>
-                                            <Form.Control
-                                                type="text"
-                                                maxLength={14}
-                                                value={formData.gtin || ''}
-                                                onChange={(e) => setFormData({ ...formData, gtin: e.target.value })}
-                                                disabled={isLocked}
-                                                placeholder="Code à 14 chiffres"
-                                            />
-                                            <Form.Text className="text-muted small">Unique et obligatoire pour la conformité finale.</Form.Text>
-                                        </Form.Group>
-                                    </Col>
-                                    <Col md={6}>
-                                        <Form.Group className="mb-3">
-                                            <Form.Label className="fw-medium">N° Modèle</Form.Label>
-                                            <Form.Control
-                                                type="text"
-                                                value={formData.model_number}
-                                                onChange={(e) => setFormData({ ...formData, model_number: e.target.value })}
-                                                disabled={isLocked}
-                                                placeholder="Ex: EF-2024-V1"
-                                            />
-                                        </Form.Group>
-                                    </Col>
-                                </Row>
-
-                                <Row>
-                                    <Col md={6}>
-                                        <Form.Group className="mb-3">
-                                            <Form.Label className="fw-medium">Catégorie EU</Form.Label>
-                                            <Form.Select
-                                                value={formData.category}
-                                                onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                                                disabled={isLocked}
-                                            >
-                                                <option value="">Sélectionner une catégorie réglementaire</option>
-                                                {!isKnownCategory && (
-                                                    <option value={formData.category}>
-                                                        {formData.category} (catégorie existante)
-                                                    </option>
-                                                )}
-                                                {EU_REGULATORY_CATEGORIES.map((group) => (
-                                                    <optgroup key={group.group} label={group.group}>
-                                                        {group.options.map((option) => (
-                                                            <option key={option} value={option}>
-                                                                {option}
-                                                            </option>
+                        <ItemForm
+                            variant="product"
+                            formData={formData}
+                            setFormData={setFormData}
+                            dppSchemas={dppSchemas}
+                            disabled={isLocked}
+                            afterComposition={
+                                <Card className="mb-4">
+                                    <Card.Header className="py-3 fw-bold d-flex justify-content-between">
+                                        Sous-composants
+                                        <Badge bg="info">{formData.components.length}</Badge>
+                                    </Card.Header>
+                                    <Card.Body>
+                                        {!isLocked && (
+                                            <div className="position-relative mb-4">
+                                                <div className="d-flex justify-content-between align-items-center mb-2">
+                                                    <Form.Label className="fw-medium text-muted small mb-0">Rechercher et ajouter un composant :</Form.Label>
+                                                    <Button variant="outline-primary" size="sm" type="button" onClick={openCreateComponentModal}>
+                                                        <i className="fas fa-plus me-1"></i>
+                                                        Nouveau composant
+                                                    </Button>
+                                                </div>
+                                                <InputGroup>
+                                                    <InputGroup.Text><i className="fas fa-magnifying-glass"></i></InputGroup.Text>
+                                                    <Form.Control
+                                                        placeholder="Taper pour rechercher..."
+                                                        value={searchTerm}
+                                                        onChange={(e) => setSearchTerm(e.target.value)}
+                                                        aria-label="Rechercher des composants"
+                                                    />
+                                                </InputGroup>
+                                                {filteredSuggestions.length > 0 && (
+                                                    <ListGroup className="position-absolute w-100 shadow-sm z-3 mt-1" role="listbox">
+                                                        {filteredSuggestions.map(comp => (
+                                                            <ListGroup.Item key={comp.id} action onClick={() => addComponent(comp)} role="option">
+                                                                {comp.name} <span className="text-muted small">({comp.manufacturer || 'Fabricant inconnu'})</span>
+                                                            </ListGroup.Item>
                                                         ))}
-                                                    </optgroup>
-                                                ))}
-                                            </Form.Select>
-                                        </Form.Group>
-                                    </Col>
-                                    <Col md={6}>
-                                        <Form.Group className="mb-3">
-                                            <Form.Label className="fw-medium">Marque</Form.Label>
-                                            <Form.Control
-                                                type="text"
-                                                value={formData.brand}
-                                                onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
-                                                disabled={isLocked}
-                                            />
-                                        </Form.Group>
-                                    </Col>
-                                </Row>
-
-                                <Form.Group className="mb-0">
-                                    <Form.Label className="fw-medium">Certifications</Form.Label>
-                                    <TagSuggestionInput
-                                        tags={formData.certifications}
-                                        suggestions={EU_CERTIFICATION_SUGGESTIONS}
-                                        onAdd={addCertificationTag}
-                                        onRemove={removeCertification}
-                                        placeholder="Rechercher et ajouter une certification..."
-                                        disabled={isLocked}
-                                    />
-                                </Form.Group>
-                            </Card.Body>
-                        </Card>
-
-                        <Card className="mb-4">
-                            <Card.Header className="py-3 fw-bold d-flex justify-content-between">
-                                Composants & Matériaux
-                                <Badge bg="info">{formData.components.length}</Badge>
-                            </Card.Header>
-                            <Card.Body>
-
-                                <Form.Group className="mb-4">
-                                    <Form.Label className="fw-medium">Composition matérielle (%)</Form.Label>
-                                    {Object.keys(formData.material_composition).length > 0 && (
-                                        <div className="mb-2">
-                                            {Object.entries(formData.material_composition).map(([mat, pct]) => (
-                                                <span key={mat} className="selected-chip">
-                                                    {mat}: {pct}%
-                                                    {!isLocked && (
-                                                        <span className="remove-btn" onClick={() => removeMaterial(mat)}>×</span>
-                                                    )}
-                                                </span>
-                                            ))}
-                                        </div>
-                                    )}
-                                    {!isLocked && (
-                                        <div className="d-flex gap-2">
-                                            <Form.Control
-                                                type="text"
-                                                placeholder="Matériau (ex: aluminium)"
-                                                value={newMaterial}
-                                                onChange={(e) => setNewMaterial(e.target.value)}
-                                                size="sm"
-                                            />
-                                            <Form.Control
-                                                type="number"
-                                                placeholder="%"
-                                                value={newPercent}
-                                                onChange={(e) => setNewPercent(e.target.value)}
-                                                size="sm"
-                                                style={{ width: '80px' }}
-                                                min={0}
-                                                max={100}
-                                            />
-                                            <Button variant="outline-primary" size="sm" onClick={addMaterial} type="button">
-                                                <i className="fas fa-plus"></i>
-                                            </Button>
-                                        </div>
-                                    )}
-                                </Form.Group>
-
-                                {!isLocked && (
-                                    <div className="position-relative mb-4">
-                                        <div className="d-flex justify-content-between align-items-center mb-2">
-                                            <Form.Label className="fw-medium text-muted small mb-0">Rechercher et ajouter un composant :</Form.Label>
-                                            <Button
-                                                variant="outline-primary"
-                                                size="sm"
-                                                type="button"
-                                                onClick={openCreateComponentModal}
-                                            >
-                                                <i className="fas fa-plus me-1"></i>
-                                                Nouveau composant
-                                            </Button>
-                                        </div>
-                                        <InputGroup>
-                                            <InputGroup.Text><i className="fas fa-magnifying-glass"></i></InputGroup.Text>
-                                            <Form.Control
-                                                placeholder="Taper pour rechercher..."
-                                                value={searchTerm}
-                                                onChange={(e) => setSearchTerm(e.target.value)}
-                                                aria-label="Rechercher des composants"
-                                            />
-                                        </InputGroup>
-
-                                        {filteredSuggestions.length > 0 && (
-                                            <ListGroup className="position-absolute w-100 shadow-sm z-3 mt-1" role="listbox">
-                                                {filteredSuggestions.map(comp => (
-                                                    <ListGroup.Item
-                                                        key={comp.id}
-                                                        action
-                                                        onClick={() => addComponent(comp)}
-                                                        role="option"
-                                                    >
-                                                        {comp.name} <span className="text-muted small">({comp.manufacturer || 'Fabricant inconnu'})</span>
-                                                    </ListGroup.Item>
-                                                ))}
-                                            </ListGroup>
+                                                    </ListGroup>
+                                                )}
+                                            </div>
                                         )}
-                                    </div>
-                                )}
-
-                                <div className="d-flex flex-wrap gap-2">
-                                    {selectedComponents.map(comp => (
-                                        <div
-                                            key={comp.id}
-                                            className="selected-chip"
-                                            role="button"
-                                            tabIndex={0}
-                                            onClick={() => openEditComponentModal(comp)}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter' || e.key === ' ') {
-                                                    e.preventDefault();
-                                                    openEditComponentModal(comp);
-                                                }
-                                            }}
-                                            style={{ cursor: 'pointer' }}
-                                            title={'Modifier le composant'}
-                                        >
-                                            {comp.name}
-                                            <span className="ms-1 opacity-75">
-                                                ({comp.manufacturer || 'Fournisseur inconnu'})
-                                            </span>
-                                            {!isLocked && (
-                                                <span
-                                                    className="remove-btn"
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        removeComponent(comp.id);
+                                        <div className="d-flex flex-wrap gap-2">
+                                            {selectedComponents.map(comp => (
+                                                <div
+                                                    key={comp.id}
+                                                    className="selected-chip"
+                                                    role="button"
+                                                    tabIndex={0}
+                                                    onClick={() => openEditComponentModal(comp)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter' || e.key === ' ') {
+                                                            e.preventDefault();
+                                                            openEditComponentModal(comp);
+                                                        }
                                                     }}
-                                                    aria-label={`Retirer ${comp.name}`}
+                                                    style={{ cursor: 'pointer' }}
+                                                    title={'Modifier le composant'}
                                                 >
-                                                    <i className="fas fa-xmark"></i>
-                                                </span>
+                                                    {comp.name}
+                                                    <span className="ms-1 opacity-75">({comp.manufacturer || 'Fournisseur inconnu'})</span>
+                                                    {!isLocked && (
+                                                        <span
+                                                            className="remove-btn"
+                                                            onClick={(e) => { e.stopPropagation(); removeComponent(comp.id); }}
+                                                            aria-label={`Retirer ${comp.name}`}
+                                                        >
+                                                            <i className="fas fa-xmark"></i>
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            ))}
+                                            {selectedComponents.length === 0 && (
+                                                <p className="text-muted italic small mb-0">Aucun composant sélectionné.</p>
                                             )}
                                         </div>
-                                    ))}
-                                    {selectedComponents.length === 0 && (
-                                        <p className="text-muted italic small mb-0">Aucun composant sélectionné.</p>
-                                    )}
-                                </div>
-                            </Card.Body>
-                        </Card>
+                                    </Card.Body>
+                                </Card>
+                            }
+                        />
                     </Col>
 
                     <Col md={4}>
@@ -593,6 +434,25 @@ const ProductForm = () => {
                                     )}
                                 </div>
                                 <hr />
+                                {isEdit && (
+                                    <div className="mb-3">
+                                        {missingFields.length === 0 ? (
+                                            <div className="alert alert-success py-2 small border-0 mb-0">
+                                                <i className="fa-solid fa-circle-check me-1"></i>
+                                                Champs obligatoires DPP complets.
+                                            </div>
+                                        ) : (
+                                            <div className="alert alert-warning py-2 small border-0 mb-0">
+                                                <i className="fa-solid fa-triangle-exclamation me-1"></i>
+                                                <strong>{missingFields.length}</strong> champ(s) obligatoire(s) manquant(s) :
+                                                <ul className="mb-0 mt-1 ps-3">
+                                                    {missingFields.map((f) => <li key={f}>{labelForMissing(f)}</li>)}
+                                                </ul>
+                                                <div className="mt-1 text-muted">Enregistrez pour rafraîchir cette liste.</div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                                 <div className="text-muted small">
                                     <p className="mb-1">Statut : <strong>{status}</strong></p>
                                     <p className="mb-0">Note : La date de fabrication est définie lors de la génération de chaque Digital Twin.</p>
@@ -610,9 +470,18 @@ const ProductForm = () => {
                 </Modal.Header>
                 <Modal.Body>
                     <div className="text-center mb-4">
-                        <i className="fa-solid fa-triangle-exclamation text-warning display-4 mb-3"></i>
+                        <FaExclamationTriangle className="text-warning mb-3" style={{ fontSize: '3rem' }} />
                         <p className="fw-bold">Le Snapshot est immuable</p>
                     </div>
+                    {isEdit && missingFields.length > 0 && (
+                        <Alert variant="warning" className="small">
+                            <strong>Attention :</strong> ce produit a encore {missingFields.length} champ(s) obligatoire(s) DPP manquant(s) :
+                            <ul className="mb-1 mt-1 ps-3">
+                                {missingFields.map((f) => <li key={f}>{labelForMissing(f)}</li>)}
+                            </ul>
+                            Le DPP généré sera <strong>incomplet</strong>. Vous pouvez tout de même figer cette version, mais il est conseillé de compléter d'abord.
+                        </Alert>
+                    )}
                     <p>Créer un Snapshot enregistre une version immuable du produit (et de sa composition) à l'instant T.</p>
                     <p>Tu pourras continuer à modifier le produit courant ensuite. Souhaites-tu créer ce Snapshot maintenant ?</p>
                 </Modal.Body>
@@ -649,17 +518,30 @@ const ProductForm = () => {
                             </span>
                         </Alert>
                     )}
-                    <ComponentForm
+                    <ItemForm
+                        variant="component"
                         formData={componentFormData}
                         setFormData={setComponentFormData}
-                        onSubmit={handleCreateComponent}
-                        onCancel={() => setShowComponentModal(false)}
-                        loading={componentLoading}
-                        readOnly={componentReadOnly}
-                        submitLabel={componentModalMode === 'edit' ? 'Enregistrer' : 'Créer et ajouter'}
-                        cancelLabel={componentReadOnly ? 'Fermer' : 'Annuler'}
-                        showSubmit={!componentReadOnly}
+                        dppSchemas={dppSchemas}
+                        disabled={componentReadOnly}
                     />
+
+                    <div className="d-flex justify-content-end gap-2 pt-3 border-top">
+                        <Button variant="light" type="button" onClick={() => setShowComponentModal(false)}>
+                            {componentReadOnly ? 'Fermer' : 'Annuler'}
+                        </Button>
+                        {!componentReadOnly && (
+                            <Button
+                                variant="primary"
+                                type="button"
+                                disabled={componentLoading}
+                                className="px-5 shadow-sm"
+                                onClick={() => handleCreateComponent({ preventDefault: () => {} })}
+                            >
+                                {componentLoading ? 'Enregistrement...' : (componentModalMode === 'edit' ? 'Enregistrer' : 'Créer et ajouter')}
+                            </Button>
+                        )}
+                    </div>
                 </Modal.Body>
             </Modal>
         </div>

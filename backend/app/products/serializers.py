@@ -1,10 +1,24 @@
 from rest_framework import serializers
 from .models import Item, Snapshot, DigitalTwin, SupplierLink, _serialize_item_tree
+from .dpp_schemas import compute_missing_required
+from .jsonld import serialize_operator, build_product_data
+
+
+# Champs réglementaires DPP communs (réutilisés par plusieurs serializers)
+DPP_FIELDS = [
+    'dpp_category', 'commodity_code', 'operator_role',
+    'substances_of_concern', 'recycled_content', 'carbon_footprint',
+    'durability', 'repairability',
+    'repair_instructions', 'maintenance_instructions', 'disassembly_instructions',
+    'end_of_life_instructions', 'recycling_instructions',
+    'conformity_documentation', 'specific_fields', 'data_carrier_type',
+]
 
 
 class ItemSerializer(serializers.ModelSerializer):
     """Serializer for current (editable) Items."""
     company_name = serializers.CharField(source='company.company_name', read_only=True)
+    missing_required_fields = serializers.SerializerMethodField()
 
     class Meta:
         model = Item
@@ -18,9 +32,13 @@ class ItemSerializer(serializers.ModelSerializer):
             'origin_country', 'gtin',
             'components',
             'is_archived',
+            'missing_required_fields',
             'created_at', 'updated_at',
-        ]
+        ] + DPP_FIELDS
         read_only_fields = ['id', 'company', 'supplier_submitted', 'created_at', 'updated_at']
+
+    def get_missing_required_fields(self, obj):
+        return compute_missing_required(obj)
 
     def update(self, instance, validated_data):
         # Ensure M2M (components) is applied on PUT/PATCH
@@ -55,6 +73,7 @@ class ItemListSerializer(serializers.ModelSerializer):
             'brand', 'category', 'model_number',
             'material_composition',
             'certifications',
+            'dpp_category',
             'is_archived',
             'usage_count',
             'component_count', 'snapshot_count',
@@ -98,6 +117,9 @@ class SnapshotCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError("Not allowed")
 
         payload = _serialize_item_tree(main_product)
+        # Gèle l'identité de l'opérateur au moment du DPP (rôle éventuellement
+        # surchargé au niveau du produit, sinon rôle par défaut du compte).
+        payload['operator'] = serialize_operator(request.user, main_product.operator_role or None)
 
         snapshot = Snapshot.objects.create(
             company=request.user,
@@ -167,12 +189,22 @@ class DigitalTwinCreateSerializer(serializers.Serializer):
 
 
 class PublicDigitalTwinSerializer(serializers.ModelSerializer):
-    """Public view of a twin: uses snapshot payload + manufacturing fields."""
-    snapshot_payload = serializers.JSONField(source='snapshot.payload', read_only=True)
+    """
+    Public view of a twin.
+
+    Renvoie `product_data` (forme attendue par la page publique du frontend),
+    JSON-LD inclus, construit de façon déterministe à partir du payload figé du
+    Snapshot + l'identité de l'exemplaire (numéro de série, date de fabrication).
+    """
+    product_data = serializers.SerializerMethodField()
 
     class Meta:
         model = DigitalTwin
-        fields = ['id', 'serial_number', 'manufacturing_date', 'snapshot_payload', 'created_at']
+        fields = ['id', 'serial_number', 'manufacturing_date', 'product_data', 'created_at']
+
+    def get_product_data(self, obj):
+        payload = (obj.snapshot.payload if obj.snapshot_id else None) or {}
+        return build_product_data(payload, twin=obj)
 
 
 class SupplierLinkSerializer(serializers.ModelSerializer):

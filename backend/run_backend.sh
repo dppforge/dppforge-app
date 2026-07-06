@@ -4,4 +4,4 @@ cd "$(dirname "$0")"
 set -a
 . ./env
 set +a
-exec .venv/bin/python app/manage.py runserver 0.0.0.0:8103
+exec python app/manage.py runserver 0.0.0.0:8000
