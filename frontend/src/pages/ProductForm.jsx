@@ -19,6 +19,7 @@ const ProductForm = () => {
     const [formData, setFormData] = useState({
         name: '',
         description: '',
+        manufacturer: '',
         gtin: '',
         category: '',
         brand: '',
@@ -36,9 +37,8 @@ const ProductForm = () => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
-    const [status, setStatus] = useState('CURRENT');
     const [isArchived, setIsArchived] = useState(false);
-    const [showLockModal, setShowLockModal] = useState(false);
+    // Snapshot creation moved out of ProductForm
     const [showComponentModal, setShowComponentModal] = useState(false);
     const [componentModalMode, setComponentModalMode] = useState('create');
     const [editingComponentId, setEditingComponentId] = useState(null);
@@ -82,6 +82,7 @@ const ProductForm = () => {
             setFormData({
                 name: data.name,
                 description: data.description || '',
+                manufacturer: data.manufacturer || '',
                 gtin: data.gtin || '',
                 category: data.category || '',
                 brand: data.brand || '',
@@ -94,14 +95,13 @@ const ProductForm = () => {
             setSelectedComponents(
                 (data.components || []).map((cid) => availableComponents.find((c) => c.id === cid)).filter(Boolean)
             );
-            setStatus('CURRENT');
             setIsArchived(data.is_archived);
         } catch (err) {
             setError('Erreur lors du chargement du produit');
         }
     };
 
-    const handleSubmit = async (e, shouldLock = false) => {
+    const handleSubmit = async (e) => {
         if (e) e.preventDefault();
         setLoading(true);
         setError('');
@@ -115,22 +115,8 @@ const ProductForm = () => {
                 savedProduct = await productsService.createProduct(formData);
             }
 
-            // New workflow: create a Snapshot (version).
-            if (shouldLock) {
-                try {
-                    await productsService.createSnapshot({ main_product: savedProduct.id || id });
-                    setSuccess('Version (Snapshot) créée avec succès.');
-                    setShowLockModal(false);
-                    if (!isEdit) navigate(`/products/edit/${savedProduct.id}`);
-                } catch (snapErr) {
-                    setError('Le produit a été sauvegardé mais la version n\'a pas pu être créée : ' +
-                        (snapErr.response?.data?.detail || snapErr.response?.data?.error || 'Erreur inconnue'));
-                    setShowLockModal(false);
-                }
-            } else {
-                setSuccess('Brouillon enregistré.');
-                if (!isEdit) navigate(`/products/edit/${savedProduct.id}`);
-            }
+            setSuccess('Brouillon enregistré.');
+            if (!isEdit) navigate(`/products/edit/${savedProduct.id}`);
         } catch (err) {
             setError('Erreur lors de l\'enregistrement. Vérifiez que le GTIN est unique et les champs obligatoires.');
         } finally {
@@ -282,7 +268,7 @@ const ProductForm = () => {
         ).slice(0, 5)
         : [];
 
-    const isLocked = status === 'LOCKED';
+    const isLocked = false;
     const isKnownCategory = !formData.category || FLAT_EU_CATEGORY_OPTIONS.includes(formData.category);
 
     return (
@@ -298,16 +284,13 @@ const ProductForm = () => {
                 </div>
                 <div className="d-flex gap-2">
                     {isArchived && <Badge bg="warning">Archivé</Badge>}
-                    {status === 'DRAFT' && <Badge bg="secondary">Brouillon</Badge>}
-                    {status === 'COMPLETE' && <Badge bg="success">Prêt</Badge>}
-                    {status === 'LOCKED' && <Badge bg="primary"><i className="fas fa-lock me-1"></i> Verrouillé (DPP Généré)</Badge>}
                 </div>
             </div>
 
             {error && <Alert variant="danger" dismissible onClose={() => setError('')}>{error}</Alert>}
             {success && <Alert variant="success" dismissible onClose={() => setSuccess('')}>{success}</Alert>}
 
-            <Form onSubmit={(e) => handleSubmit(e, false)} onKeyDownCapture={handlePreventEnterSubmit}>
+            <Form onSubmit={handleSubmit} onKeyDownCapture={handlePreventEnterSubmit}>
                 <Row>
                     <Col md={8}>
                         <Card className="mb-4">
@@ -369,6 +352,35 @@ const ProductForm = () => {
                                 <Row>
                                     <Col md={6}>
                                         <Form.Group className="mb-3">
+                                            <Form.Label className="fw-medium">Fabricant (responsable)</Form.Label>
+                                            <Form.Control
+                                                type="text"
+                                                value={formData.manufacturer}
+                                                onChange={(e) => setFormData({ ...formData, manufacturer: e.target.value })}
+                                                disabled={isLocked}
+                                                placeholder="Ex: Fabricant d'origine / responsable"
+                                            />
+                                            <Form.Text className="text-muted small">
+                                                À renseigner si la marque (brand) n'est pas le fabricant d'origine.
+                                            </Form.Text>
+                                        </Form.Group>
+                                    </Col>
+                                    <Col md={6}>
+                                        <Form.Group className="mb-3">
+                                            <Form.Label className="fw-medium">Marque</Form.Label>
+                                            <Form.Control
+                                                type="text"
+                                                value={formData.brand}
+                                                onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
+                                                disabled={isLocked}
+                                            />
+                                        </Form.Group>
+                                    </Col>
+                                </Row>
+
+                                <Row>
+                                    <Col md={6}>
+                                        <Form.Group className="mb-3">
                                             <Form.Label className="fw-medium">Catégorie EU</Form.Label>
                                             <Form.Select
                                                 value={formData.category}
@@ -393,17 +405,7 @@ const ProductForm = () => {
                                             </Form.Select>
                                         </Form.Group>
                                     </Col>
-                                    <Col md={6}>
-                                        <Form.Group className="mb-3">
-                                            <Form.Label className="fw-medium">Marque</Form.Label>
-                                            <Form.Control
-                                                type="text"
-                                                value={formData.brand}
-                                                onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
-                                                disabled={isLocked}
-                                            />
-                                        </Form.Group>
-                                    </Col>
+                                    <Col md={6}></Col>
                                 </Row>
 
                                 <Form.Group className="mb-0">
@@ -565,22 +567,16 @@ const ProductForm = () => {
                                     </Button>
 
                                     {!isLocked && (
-                                        <div className="d-flex align-items-center gap-1">
-                                            <Button
-                                                variant="warning"
-                                                size="lg"
-                                                onClick={() => setShowLockModal(true)}
-                                                disabled={loading}
-                                            >
-                                                Créer un Snapshot
-                                            </Button>
-                                            <HelpTip
-                                                title="Snapshots (versions)"
-                                                content={
-                                                    "Un Snapshot est une version immuable du produit (et de ses composants) à un instant donné.\n\n" +
-                                                    "Vous pouvez continuer à modifier le produit courant après coup : les Snapshots servent de preuve/versioning et pour générer des Digital Twins."
-                                                }
-                                            />
+                                        <div className="alert alert-light py-2 small border">
+                                            <div className="d-flex align-items-start gap-2">
+                                                <i className="fa-solid fa-layer-group mt-1 text-muted"></i>
+                                                <div>
+                                                    <div className="fw-bold">Snapshots (versions)</div>
+                                                    <div className="text-muted">
+                                                        La création de Snapshot se fait désormais dans <strong>Versioning</strong> ou depuis la liste des produits.
+                                                    </div>
+                                                </div>
+                                            </div>
                                         </div>
                                     )}
 
@@ -594,7 +590,6 @@ const ProductForm = () => {
                                 </div>
                                 <hr />
                                 <div className="text-muted small">
-                                    <p className="mb-1">Statut : <strong>{status}</strong></p>
                                     <p className="mb-0">Note : La date de fabrication est définie lors de la génération de chaque Digital Twin.</p>
                                 </div>
                             </Card.Body>
@@ -603,28 +598,7 @@ const ProductForm = () => {
                 </Row>
             </Form>
 
-            {/* Confirmation Modal for Snapshot creation */}
-            <Modal show={showLockModal} onHide={() => setShowLockModal(false)} centered>
-                <Modal.Header closeButton>
-                    <Modal.Title>Créer un Snapshot</Modal.Title>
-                </Modal.Header>
-                <Modal.Body>
-                    <div className="text-center mb-4">
-                        <i className="fa-solid fa-triangle-exclamation text-warning display-4 mb-3"></i>
-                        <p className="fw-bold">Le Snapshot est immuable</p>
-                    </div>
-                    <p>Créer un Snapshot enregistre une version immuable du produit (et de sa composition) à l'instant T.</p>
-                    <p>Tu pourras continuer à modifier le produit courant ensuite. Souhaites-tu créer ce Snapshot maintenant ?</p>
-                </Modal.Body>
-                <Modal.Footer>
-                    <Button variant="light" onClick={() => setShowLockModal(false)}>
-                        Annuler
-                    </Button>
-                    <Button variant="dark" onClick={(e) => handleSubmit(e, true)} disabled={loading}>
-                        {loading ? 'Traitement...' : 'Oui, créer le Snapshot'}
-                    </Button>
-                </Modal.Footer>
-            </Modal>
+            {/* Snapshot creation modal removed (handled in Versioning / Product list) */}
 
             <Modal show={showComponentModal} onHide={() => setShowComponentModal(false)} size="lg" centered>
                 <Modal.Header closeButton className="border-0 pb-0">

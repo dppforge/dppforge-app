@@ -179,9 +179,29 @@ const Versioning = () => {
                     </InputGroup>
                 )}
                 rightContent={(
-                    <Badge bg="light" className="text-dark border">
-                        {filteredSnapshots.length} version(s)
-                    </Badge>
+                    <div className="d-flex align-items-center gap-2">
+                        <Button
+                            size="sm"
+                            variant="accent"
+                            className="text-white"
+                            disabled={!selectedProductId}
+                            onClick={async () => {
+                                try {
+                                    const created = await productsService.createSnapshot({ main_product: selectedProductId });
+                                    setSnapshots((prev) => [created, ...prev]);
+                                } catch {
+                                    setError('Impossible de créer un Snapshot pour ce produit.');
+                                }
+                            }}
+                            title="Créer un Snapshot pour le produit sélectionné"
+                        >
+                            <i className="fas fa-camera me-1"></i>
+                            Nouveau Snapshot
+                        </Button>
+                        <Badge bg="light" className="text-dark border">
+                            {filteredSnapshots.length} version(s)
+                        </Badge>
+                    </div>
                 )}
             />
 

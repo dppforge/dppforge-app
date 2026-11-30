@@ -87,13 +87,19 @@ def _validate_csv_headers(reader, expected_header):
 # ---------------------------------------------------------------------------
 
 COMPONENT_HEADER = [
-    'name', 'description', 'manufacturer', 'material_composition',
-    'certifications', 'origin_country', 'gtin',
+    'name', 'description',
+    'brand', 'manufacturer', 'supplier',
+    'category', 'model_number',
+    'material_composition', 'certifications',
+    'origin_country', 'gtin',
 ]
 
 PRODUCT_HEADER = [
-    'name', 'description', 'gtin', 'category', 'brand',
-    'model_number', 'material_composition', 'certifications', 'status',
+    'name', 'description',
+    'brand', 'manufacturer', 'supplier',
+    'gtin', 'category', 'model_number',
+    'material_composition', 'certifications',
+    'origin_country',
 ]
 
 TWIN_HEADER = [
@@ -114,7 +120,9 @@ SUPPLIER_LINK_HEADER = [
 def _component_rows(qs):
     for c in qs:
         yield [
-            c.name, c.description, c.manufacturer,
+            c.name, c.description,
+            getattr(c, 'brand', '') or '', c.manufacturer, c.supplier or '',
+            getattr(c, 'category', '') or '', getattr(c, 'model_number', '') or '',
             _json_col(c.material_composition),
             _json_col(c.certifications),
             c.origin_country, c.gtin,
@@ -124,19 +132,33 @@ def _component_rows(qs):
 def _product_rows(qs):
     for p in qs:
         yield [
-            p.name, p.description, p.gtin, '', '',
-            '',
+            p.name, p.description,
+            getattr(p, 'brand', '') or '', p.manufacturer, p.supplier or '',
+            p.gtin, getattr(p, 'category', '') or '', getattr(p, 'model_number', '') or '',
             _json_col(p.material_composition),
             _json_col(p.certifications),
-            'CURRENT',
+            p.origin_country,
         ]
 
 
 def _twin_rows(qs):
     for t in qs:
+        # Snapshot/main product can be null if product/snapshot was deleted,
+        # or if the twin was imported.
+        product_name = ''
+        product_gtin = ''
+        try:
+            if t.snapshot_id and t.snapshot and t.snapshot.main_product_id and t.snapshot.main_product:
+                product_name = t.snapshot.main_product.name or ''
+                product_gtin = t.snapshot.main_product.gtin or ''
+            else:
+                product_name = 'Produit non référencé'
+        except Exception:
+            product_name = 'Produit inconnu'
+
         yield [
-            t.snapshot.main_product.name,
-            t.snapshot.main_product.gtin,
+            product_name,
+            product_gtin,
             t.serial_number,
             t.manufacturing_date or '', t.production_batch, t.notes,
             t.created_at.isoformat(),
@@ -301,12 +323,16 @@ class ImportComponentsCsvView(APIView):
                 continue
 
             try:
-                Component.objects.create(
+                Item.objects.create(
                     company=request.user,
                     is_main_product=False,
                     name=name,
                     description=(row.get('description') or '').strip(),
+                    brand=(row.get('brand') or '').strip(),
                     manufacturer=(row.get('manufacturer') or '').strip(),
+                    supplier=(row.get('supplier') or '').strip() or None,
+                    category=(row.get('category') or '').strip(),
+                    model_number=(row.get('model_number') or '').strip(),
                     material_composition=_parse_json_col(row.get('material_composition')) or {},
                     certifications=_parse_json_col(row.get('certifications')) or [],
                     origin_country=(row.get('origin_country') or '').strip(),
@@ -354,6 +380,11 @@ class ImportProductsCsvView(APIView):
 
             gtin_val = (row.get('gtin') or '').strip() or None
 
+            brand_val = (row.get('brand') or '').strip()
+            manufacturer_val = (row.get('manufacturer') or '').strip()
+            category_val = (row.get('category') or '').strip()
+            model_number_val = (row.get('model_number') or '').strip()
+
             # Check for GTIN duplicate before attempting create
             if gtin_val and Item.objects.filter(gtin=gtin_val, is_main_product=True).exists():
                 errors.append(f'Ligne {i} : le GTIN « {gtin_val} » existe déjà, ligne ignorée.')
@@ -366,10 +397,14 @@ class ImportProductsCsvView(APIView):
                     name=name,
                     description=(row.get('description') or '').strip(),
                     gtin=gtin_val,
-                    # These columns may exist in CSV; Item keeps them inside payload-only
-                    # for now they are ignored (kept for backward compatibility).
+                    brand=brand_val,
+                    manufacturer=manufacturer_val,
+                    supplier=(row.get('supplier') or '').strip() or None,
+                    category=category_val,
+                    model_number=model_number_val,
                     material_composition=_parse_json_col(row.get('material_composition')) or {},
                     certifications=_parse_json_col(row.get('certifications')) or [],
+                    origin_country=(row.get('origin_country') or '').strip(),
                 )
                 created += 1
             except Exception as exc:

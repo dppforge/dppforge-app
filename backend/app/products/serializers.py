@@ -113,11 +113,19 @@ class DigitalTwinSerializer(serializers.ModelSerializer):
     main_product_name = serializers.CharField(source='snapshot.main_product.name', read_only=True)
     public_url = serializers.CharField(source='get_public_url', read_only=True)
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # If snapshot is null (imported twin), avoid serializer errors / misleading blanks
+        if not instance.snapshot_id:
+            data['main_product_name'] = None
+        return data
+
     class Meta:
         model = DigitalTwin
         fields = [
             'id', 'company',
             'snapshot', 'main_product_name',
+            'external_uuid', 'external_path', 'is_imported',
             'serial_number', 'manufacturing_date',
             'production_batch', 'notes',
             'qr_code', 'public_url',
@@ -143,11 +151,15 @@ class DigitalTwinCreateSerializer(serializers.Serializer):
         if snapshot.company_id != request.user.id:
             raise serializers.ValidationError("Not allowed")
 
+        # Build the payload to store externally. Twin must be generated from a Snapshot.
+        from .external_storage import put_json
+
+        # Serial numbering must be unique across all snapshots for the same product.
         base = snapshot.main_product.gtin or snapshot.main_product.id
         prefix_pattern = f"{prefix}-{base}-"
 
         existing_count = DigitalTwin.objects.filter(
-            snapshot=snapshot,
+            company=request.user,
             serial_number__startswith=prefix_pattern
         ).count()
 
@@ -160,6 +172,22 @@ class DigitalTwinCreateSerializer(serializers.Serializer):
                 serial_number=serial,
                 production_batch=production_batch,
             )
+
+            payload = {
+                "twin_uuid": str(twin.id),
+                "external_uuid": str(twin.external_uuid),
+                "serial_number": twin.serial_number,
+                "manufacturing_date": twin.manufacturing_date.isoformat() if twin.manufacturing_date else None,
+                "production_batch": twin.production_batch,
+                "notes": twin.notes,
+                "snapshot_id": str(snapshot.id),
+                "snapshot_name": snapshot.name,
+                "created_at": twin.created_at.isoformat() if twin.created_at else None,
+                "snapshot_payload": snapshot.payload,
+            }
+            stored = put_json(str(twin.external_uuid), payload)
+            twin.external_path = stored.key
+
             twin.generate_qr_code()
             twin.save()
             twins.append(twin)
@@ -167,12 +195,67 @@ class DigitalTwinCreateSerializer(serializers.Serializer):
 
 
 class PublicDigitalTwinSerializer(serializers.ModelSerializer):
-    """Public view of a twin: uses snapshot payload + manufacturing fields."""
-    snapshot_payload = serializers.JSONField(source='snapshot.payload', read_only=True)
+    """Public view of a twin: uses externally stored JSON (no DB join for payload)."""
+    external_uuid = serializers.UUIDField(read_only=True)
+    external_path = serializers.CharField(read_only=True)
+    dpp_json = serializers.SerializerMethodField()
 
     class Meta:
         model = DigitalTwin
-        fields = ['id', 'serial_number', 'manufacturing_date', 'snapshot_payload', 'created_at']
+        fields = ['id', 'serial_number', 'manufacturing_date', 'external_uuid', 'external_path', 'dpp_json', 'created_at']
+
+    def get_dpp_json(self, obj):
+        from .external_storage import get_json
+        data = get_json(str(obj.external_uuid))
+        return data
+
+
+class ImportDigitalTwinSerializer(serializers.Serializer):
+    """Import a DPP JSON from outside and store it in external storage.
+
+    Creates a DigitalTwin row with no snapshot, but with an external_uuid/path.
+    """
+
+    serial_number = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    manufacturing_date = serializers.DateField(required=False, allow_null=True)
+    payload = serializers.JSONField()
+
+    def create(self, validated_data):
+        from .external_storage import put_json
+        request = self.context['request']
+
+        serial = validated_data.get('serial_number') or ''
+        mfg = validated_data.get('manufacturing_date', None)
+        payload = validated_data['payload']
+
+        # If no serial provided, create a readable one
+        if not serial:
+            import uuid as _uuid
+            serial = f"IMPORTED-{_uuid.uuid4().hex[:12].upper()}"
+
+        twin = DigitalTwin.objects.create(
+            company=request.user,
+            snapshot=None,
+            serial_number=serial,
+            manufacturing_date=mfg,
+            is_imported=True,
+        )
+
+        stored_payload = {
+            "twin_uuid": str(twin.id),
+            "external_uuid": str(twin.external_uuid),
+            "serial_number": twin.serial_number,
+            "manufacturing_date": twin.manufacturing_date.isoformat() if twin.manufacturing_date else None,
+            "imported": True,
+            "payload": payload,
+            "created_at": twin.created_at.isoformat() if twin.created_at else None,
+        }
+        stored = put_json(str(twin.external_uuid), stored_payload)
+        twin.external_path = stored.key
+        twin.generate_qr_code()
+        twin.save()
+
+        return twin
 
 
 class SupplierLinkSerializer(serializers.ModelSerializer):

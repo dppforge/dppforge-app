@@ -48,8 +48,12 @@ const PublicProductView = () => {
 
     if (!data) return null;
 
-    const { product_data, serial_number, created_at } = data;
+    // API v2 returns dpp_json (external storage) instead of product_data.
+    const { dpp_json, serial_number, created_at } = data;
+    const product_data = dpp_json?.snapshot_payload || dpp_json?.payload || dpp_json?.product_data || {};
+    const raw_json = dpp_json || {};
     const creationDate = new Date(created_at);
+    const manufacturingDate = dpp_json?.manufacturing_date ? new Date(dpp_json.manufacturing_date) : null;
 
     return (
         <Container className="py-5 animate-fade-in pb-5">
@@ -57,8 +61,8 @@ const PublicProductView = () => {
                 <Badge bg="dark" className="px-3 py-2 mb-3 tracking-widest text-uppercase">
                     <i className="fas fa-shield-halved me-2"></i> Digital Product Passport
                 </Badge>
-                <h1 className="display-5 fw-bold">{product_data.name}</h1>
-                <p className="lead text-muted">{product_data.brand} &bull; {product_data.category}</p>
+                <h1 className="display-5 fw-bold">{product_data?.name || 'Produit'}</h1>
+                <p className="lead text-muted">{product_data?.brand || '-'} &bull; {product_data?.category || '-'}</p>
             </div>
 
             <Row className="g-4">
@@ -73,24 +77,24 @@ const PublicProductView = () => {
                                 <tbody>
                                     <tr className="border-bottom border-light">
                                         <th className="py-3 text-muted small text-uppercase" style={{ width: '40%' }}>GTIN (EAN/UPC)</th>
-                                        <td className="py-3 fw-bold">{product_data.gtin}</td>
+                                        <td className="py-3 fw-bold">{product_data?.gtin || '-'}</td>
                                     </tr>
                                     <tr className="border-bottom border-light">
                                         <th className="py-3 text-muted small text-uppercase">N° Modèle</th>
-                                        <td className="py-3">{product_data.model || '-'}</td>
+                                        <td className="py-3">{product_data?.model_number || product_data?.model || '-'}</td>
                                     </tr>
                                     <tr className="border-bottom border-light">
                                         <th className="py-3 text-muted small text-uppercase">Fabricant responsable</th>
-                                        <td className="py-3">{product_data.manufacturer}</td>
+                                        <td className="py-3">{product_data?.manufacturer || '-'}</td>
                                     </tr>
                                     <tr>
                                         <th className="py-3 text-muted small text-uppercase align-top">Description</th>
-                                        <td className="py-3 text-muted">{product_data.description}</td>
+                                        <td className="py-3 text-muted">{product_data?.description || '-'}</td>
                                     </tr>
                                     <tr className="border-top border-light">
                                         <th className="py-3 text-muted small text-uppercase align-top">Composition produit</th>
                                         <td className="py-3">
-                                            {product_data.material_composition && Object.entries(product_data.material_composition).length > 0 ? (
+                                            {product_data?.material_composition && Object.entries(product_data.material_composition).length > 0 ? (
                                                 <div className="small">
                                                     {Object.entries(product_data.material_composition).map(([mat, pct]) => (
                                                         <div key={mat} className="d-flex justify-content-between" style={{ maxWidth: '220px' }}>
@@ -107,7 +111,7 @@ const PublicProductView = () => {
                                     <tr>
                                         <th className="py-3 text-muted small text-uppercase align-top">Certifications produit</th>
                                         <td className="py-3">
-                                            {product_data.certifications && product_data.certifications.length > 0 ? (
+                                            {product_data?.certifications && product_data.certifications.length > 0 ? (
                                                 <div className="d-flex flex-wrap gap-1">
                                                     {product_data.certifications.map(cert => (
                                                         <Badge key={cert} bg="info" style={{ fontSize: '0.7rem' }}>
@@ -142,7 +146,7 @@ const PublicProductView = () => {
                             <div className="row mt-4">
                                 <div className="col-6 border-end border-light border-opacity-25">
                                     <label className="small text-uppercase opacity-75 d-block mb-1">Date de production</label>
-                                    <div className="fw-bold">{creationDate.toLocaleDateString('fr-FR')}</div>
+                                    <div className="fw-bold">{(manufacturingDate || creationDate).toLocaleDateString('fr-FR')}</div>
                                 </div>
                                 <div className="col-6 ps-4">
                                     <label className="small text-uppercase opacity-75 d-block mb-1">Heure locale</label>
@@ -167,7 +171,7 @@ const PublicProductView = () => {
                     <h5 className="mb-0 fw-bold">Composition & Matériaux</h5>
                 </Card.Header>
                 <Card.Body>
-                    {product_data.components && product_data.components.length > 0 ? (
+                    {product_data?.components && product_data.components.length > 0 ? (
                         <Table responsive hover className="mt-2">
                             <thead className="">
                                 <tr>
@@ -182,7 +186,12 @@ const PublicProductView = () => {
                                     <tr key={comp.id}>
                                         <td className="py-3">
                                             <div className="fw-bold">{comp.name}</div>
-                                            <div className="small">{comp.manufacturer}</div>
+                                            <div className="small text-muted">
+                                                {comp?.brand ? <span className="me-2"><strong>Marque:</strong> {comp.brand}</span> : null}
+                                                {comp?.manufacturer ? <span className="me-2"><strong>Fabricant:</strong> {comp.manufacturer}</span> : null}
+                                                {comp?.supplier ? <span><strong>Fournisseur:</strong> {comp.supplier}</span> : null}
+                                                {(!comp?.brand && !comp?.manufacturer && !comp?.supplier) ? <span>-</span> : null}
+                                            </div>
                                         </td>
                                         <td className="py-3">
                                             <div className="small">
@@ -197,10 +206,10 @@ const PublicProductView = () => {
                                             </div>
                                         </td>
                                         <td className="py-3 text-center align-middle">
-                                            <Badge bg="light">{comp.origin_country || 'NC'}</Badge>
+                                            <Badge bg="light">{comp?.origin_country || 'NC'}</Badge>
                                         </td>
                                         <td className="py-3 text-end align-middle">
-                                            {comp.certifications && comp.certifications.length > 0 ? (
+                                            {comp?.certifications && comp.certifications.length > 0 ? (
                                                 <div className="d-flex flex-wrap justify-content-end gap-1">
                                                     {comp.certifications.map(cert => (
                                                         <Badge key={cert} bg="info" style={{ fontSize: '0.7rem' }}>
@@ -232,7 +241,7 @@ const PublicProductView = () => {
                 <Card.Body>
                     <p className="small text-muted mb-3">Ces données sont lisibles par les systèmes automatisés pour assurer l'interopérabilité au sein du marché unique européen.</p>
                     <pre className="p-4 bg-dark text-success rounded shadow-inner" style={{ fontSize: '0.8rem', maxHeight: '300px', overflowY: 'auto' }}>
-                        {JSON.stringify(product_data.json_ld, null, 2)}
+                        {JSON.stringify(raw_json, null, 2)}
                     </pre>
                 </Card.Body>
             </Card>

@@ -61,6 +61,16 @@ export const productsService = {
         await api.delete(`/api/items/${id}/`);
     },
 
+    async archiveProduct(id) {
+        const response = await api.post(`/api/items/${id}/archive/`);
+        return response.data;
+    },
+
+    async unarchiveProduct(id) {
+        const response = await api.post(`/api/items/${id}/unarchive/`);
+        return response.data;
+    },
+
     async createSnapshot(data) {
         const response = await api.post('/api/snapshots/', data);
         return response.data;

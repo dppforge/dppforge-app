@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Button, Badge, Spinner } from 'react-bootstrap';
+import { Button, Badge, Spinner, Modal, Alert } from 'react-bootstrap';
 import { useNavigate } from 'react-router-dom';
 import { productsService } from '../services/products';
 import ListTable from '../components/ListTable';
@@ -13,6 +13,14 @@ const ProductList = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [showArchived, setShowArchived] = useState(false);
     const [showCsvModal, setShowCsvModal] = useState(false);
+
+    const [showDeleteModal, setShowDeleteModal] = useState(false);
+    const [deleteTarget, setDeleteTarget] = useState(null);
+    const [deleteError, setDeleteError] = useState('');
+
+    const [createSnapTarget, setCreateSnapTarget] = useState(null);
+    const [showCreateSnapModal, setShowCreateSnapModal] = useState(false);
+    const [createSnapLoading, setCreateSnapLoading] = useState(false);
 
     useEffect(() => {
         loadProducts();
@@ -31,14 +39,42 @@ const ProductList = () => {
         }
     };
 
-    const handleDelete = async (id) => {
-        if (window.confirm('Voulez-vous vraiment supprimer ce produit ? (Uniquement possible si non verrouillé)')) {
-            try {
-                await productsService.deleteProduct(id);
-                loadProducts();
-            } catch (err) {
-                alert(err.response?.data?.[0] || 'Erreur lors de la suppression');
-            }
+    const openDeleteModal = (product) => {
+        setDeleteTarget(product);
+        setDeleteError('');
+        setShowDeleteModal(true);
+    };
+
+    const openCreateSnapshotModal = (product) => {
+        setCreateSnapTarget(product);
+        setShowCreateSnapModal(true);
+    };
+
+    const confirmCreateSnapshot = async () => {
+        if (!createSnapTarget) return;
+        setCreateSnapLoading(true);
+        try {
+            await productsService.createSnapshot({ main_product: createSnapTarget.id });
+            setShowCreateSnapModal(false);
+            setCreateSnapTarget(null);
+            loadProducts();
+        } catch {
+            // keep it simple here; versioning page will show details
+            alert('Impossible de créer un Snapshot pour ce produit.');
+        } finally {
+            setCreateSnapLoading(false);
+        }
+    };
+
+    const confirmDelete = async () => {
+        if (!deleteTarget) return;
+        try {
+            await productsService.deleteProduct(deleteTarget.id);
+            setShowDeleteModal(false);
+            setDeleteTarget(null);
+            loadProducts();
+        } catch (err) {
+            setDeleteError(err.response?.data?.[0] || err.response?.data?.detail || 'Erreur lors de la suppression');
         }
     };
 
@@ -56,11 +92,6 @@ const ProductList = () => {
                 alert(`Erreur lors de l'archivage`);
             }
         }
-    };
-
-    const getStatusBadge = () => {
-        // New workflow uses Snapshots for versions; current items are always editable.
-        return <Badge bg="secondary">Courant</Badge>;
     };
 
     const columns = [
@@ -96,11 +127,6 @@ const ProductList = () => {
             render: (val) => <Badge bg="light" className="text-primary border">{val || 0}</Badge>
         },
         {
-            header: 'Statut',
-            key: 'status',
-            render: () => getStatusBadge()
-        },
-        {
             header: 'Dernière modif.',
             key: 'updated_at',
             render: (val) => (
@@ -124,8 +150,18 @@ const ProductList = () => {
                     <Button
                         size="sm"
                         variant="link"
+                        className="text-primary text-decoration-none"
+                        onClick={() => openCreateSnapshotModal(item)}
+                        aria-label="Créer un snapshot"
+                        title="Créer un Snapshot"
+                    >
+                        <i className="fas fa-camera"></i>
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="link"
                         className="text-danger text-decoration-none"
-                        onClick={() => handleDelete(id)}
+                        onClick={() => openDeleteModal(item)}
                         aria-label="Supprimer le produit"
                         title="Supprimer"
                     >
@@ -202,6 +238,56 @@ const ProductList = () => {
                 importable={true}
                 onImportSuccess={loadProducts}
             />
+
+            <Modal show={showDeleteModal} onHide={() => setShowDeleteModal(false)} centered>
+                <Modal.Header closeButton className="border-0 pb-0">
+                    <Modal.Title className="fw-bold text-danger">
+                        Confirmer la suppression
+                    </Modal.Title>
+                </Modal.Header>
+                <Modal.Body className="pt-3">
+                    {deleteError && <Alert variant="danger">{deleteError}</Alert>}
+                    <p className="mb-2">
+                        Vous êtes sur le point de supprimer le produit <strong>« {deleteTarget?.name} »</strong>.
+                    </p>
+                    <p className="mb-0 text-muted">
+                        Cette action supprimera aussi <strong>tous les snapshots</strong> associés à ce produit.
+                        Les Digital Twins déjà générés resteront conservés (JSON externe), mais ils ne seront plus rattachés à un produit.
+                    </p>
+                </Modal.Body>
+                <Modal.Footer className="border-0">
+                    <Button variant="light" onClick={() => setShowDeleteModal(false)}>
+                        Annuler
+                    </Button>
+                    <Button variant="danger" onClick={confirmDelete}>
+                        Supprimer
+                    </Button>
+                </Modal.Footer>
+            </Modal>
+
+            <Modal show={showCreateSnapModal} onHide={() => setShowCreateSnapModal(false)} centered>
+                <Modal.Header closeButton className="border-0 pb-0">
+                    <Modal.Title className="fw-bold">
+                        Créer un Snapshot
+                    </Modal.Title>
+                </Modal.Header>
+                <Modal.Body className="pt-3">
+                    <p className="mb-2">
+                        Créer un Snapshot (version immuable) pour <strong>« {createSnapTarget?.name} »</strong> ?
+                    </p>
+                    <p className="mb-0 text-muted">
+                        Le Snapshot capture l’état du produit et de ses composants à l’instant T.
+                    </p>
+                </Modal.Body>
+                <Modal.Footer className="border-0">
+                    <Button variant="light" onClick={() => setShowCreateSnapModal(false)}>
+                        Annuler
+                    </Button>
+                    <Button variant="primary" onClick={confirmCreateSnapshot} disabled={createSnapLoading}>
+                        {createSnapLoading ? 'Création...' : 'Créer'}
+                    </Button>
+                </Modal.Footer>
+            </Modal>
         </div>
     );
 };

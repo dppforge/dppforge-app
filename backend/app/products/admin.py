@@ -21,10 +21,10 @@ class SnapshotAdmin(admin.ModelAdmin):
 
 @admin.register(DigitalTwin)
 class DigitalTwinAdmin(admin.ModelAdmin):
-    list_display = ['serial_number', 'snapshot', 'production_batch', 'created_at']
+    list_display = ['serial_number', 'snapshot', 'is_imported', 'external_uuid', 'external_path', 'production_batch', 'created_at']
     list_filter = ['created_at']
     search_fields = ['serial_number', 'production_batch', 'notes']
-    readonly_fields = ['id', 'qr_code', 'created_at', 'get_public_url']
+    readonly_fields = ['id', 'external_uuid', 'external_path', 'qr_code', 'created_at', 'get_public_url']
 
 
 @admin.register(SupplierLink)

@@ -6,8 +6,9 @@ import { productsService } from '../services/products';
  * Expected CSV columns per entity — must match the backend HEADER constants.
  */
 const EXPECTED_COLUMNS = {
-    components: ['name', 'description', 'manufacturer', 'material_composition', 'certifications', 'origin_country', 'gtin'],
-    products: ['name', 'description', 'gtin', 'category', 'brand', 'model_number', 'material_composition', 'certifications', 'status'],
+    // Must match backend constants in backend/app/products/export_views.py
+    components: ['name', 'description', 'brand', 'manufacturer', 'supplier', 'category', 'model_number', 'material_composition', 'certifications', 'origin_country', 'gtin'],
+    products: ['name', 'description', 'brand', 'manufacturer', 'supplier', 'gtin', 'category', 'model_number', 'material_composition', 'certifications', 'origin_country'],
 };
 
 /**

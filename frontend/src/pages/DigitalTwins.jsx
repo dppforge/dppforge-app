@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Card, Form, Button, Alert, Spinner, Modal } from 'react-bootstrap';
+import { Card, Form, Button, Alert, Spinner, Modal, OverlayTrigger, Tooltip } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { productsService } from '../services/products';
 import ListTable from '../components/ListTable';
@@ -112,7 +112,7 @@ const DigitalTwins = () => {
             key: 'main_product_name',
             className: 'px-4',
             render: (val, item) => (
-                <div className="fw-bold">{val}</div>
+                <div className="fw-bold">{val || <span className="text-muted">Produit non référencé</span>}</div>
             )
         },
         {
@@ -194,6 +194,20 @@ const DigitalTwins = () => {
                 newLabel="Créer des Digital Twins"
                 mobileLabel="Créer"
             />
+
+            <div className="d-flex justify-content-end mb-3">
+                <OverlayTrigger
+                    placement="left"
+                    overlay={<Tooltip id="tooltip-import-twin">Import de DPP JSON : en chantier</Tooltip>}
+                >
+                    <span className="d-inline-block">
+                        <Button variant="outline-secondary" disabled style={{ pointerEvents: 'none' }}>
+                            <i className="fa-solid fa-file-import me-2"></i>
+                            Importer un DPP JSON
+                        </Button>
+                    </span>
+                </OverlayTrigger>
+            </div>
 
             {listLoading ? (
                 <div className="text-center p-5 bg-white rounded-4 shadow-sm">

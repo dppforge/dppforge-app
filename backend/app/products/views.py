@@ -98,6 +98,9 @@ class DigitalTwinViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         if self.action == 'batch_create':
             return DigitalTwinCreateSerializer
+        if self.action == 'import_json':
+            from .serializers import ImportDigitalTwinSerializer
+            return ImportDigitalTwinSerializer
         return DigitalTwinSerializer
 
     @action(detail=False, methods=['post'])
@@ -109,6 +112,21 @@ class DigitalTwinViewSet(viewsets.ModelViewSet):
         return Response({
             'message': f'{len(twins)} twins créés avec succès',
             'twins': DigitalTwinSerializer(twins, many=True).data
+        }, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['post'], url_path='import')
+    def import_json(self, request):
+        """Import an external DPP JSON and store it in external storage.
+
+        Resulting twin has no snapshot/product association.
+        """
+        from .serializers import ImportDigitalTwinSerializer
+        serializer = ImportDigitalTwinSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        twin = serializer.save()
+        return Response({
+            'message': 'DPP importé avec succès',
+            'twin': DigitalTwinSerializer(twin).data
         }, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post'])
@@ -124,7 +142,7 @@ class DigitalTwinViewSet(viewsets.ModelViewSet):
 
 class PublicDigitalTwinViewSet(viewsets.ReadOnlyModelViewSet):
     """Public view of twins (no auth)."""
-    queryset = DigitalTwin.objects.all().select_related('snapshot', 'snapshot__main_product')
+    queryset = DigitalTwin.objects.all()
     serializer_class = PublicDigitalTwinSerializer
     permission_classes = [permissions.AllowAny]
 

@@ -155,6 +155,14 @@ class Snapshot(models.Model):
         return f"Snapshot {self.main_product.name} @ {self.created_at:%Y-%m-%d %H:%M}"
 
 
+@property
+def _safe_snapshot_product_name(snapshot: 'Snapshot') -> str:
+    try:
+        return snapshot.main_product.name
+    except Exception:
+        return 'Snapshot'
+
+
 def _serialize_item_tree(item: 'Item', visited=None):
     """Serialize an item and its components into a JSON-friendly dict."""
     if visited is None:
@@ -202,9 +210,34 @@ class DigitalTwin(models.Model):
 
     snapshot = models.ForeignKey(
         Snapshot,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name='twins',
         verbose_name='Snapshot'
+    )
+
+    # External storage reference (emulated locally under ./data/, later S3)
+    external_uuid = models.UUIDField(
+        default=uuid.uuid4,
+        unique=True,
+        db_index=True,
+        verbose_name='UUID externe (stockage)'
+    )
+
+    # Where the JSON is stored (relative key/path for now)
+    external_path = models.CharField(
+        max_length=512,
+        blank=True,
+        default='',
+        db_index=True,
+        verbose_name='Chemin stockage externe (clé)'
+    )
+
+    # Whether this twin was imported (no product/snapshot association)
+    is_imported = models.BooleanField(
+        default=False,
+        verbose_name='Importé (DPP externe)'
     )
 
     serial_number = models.CharField(
@@ -234,7 +267,12 @@ class DigitalTwin(models.Model):
         ordering = ['-created_at']
 
     def __str__(self):
-        return f"{self.snapshot.main_product.name} - {self.serial_number}"
+        if self.snapshot_id:
+            try:
+                return f"{self.snapshot.main_product.name} - {self.serial_number}"
+            except Exception:
+                return f"Twin - {self.serial_number}"
+        return f"Imported Twin - {self.serial_number}"
 
     def get_public_url(self):
         """Public URL used by the QR code."""
