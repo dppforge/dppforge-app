@@ -43,6 +43,13 @@ export const authService = {
         return response.data;
     },
 
+    // Update company / economic operator profile
+    async updateProfile(data) {
+        const response = await api.patch('/api/auth/user/', data);
+        localStorage.setItem('user', JSON.stringify(response.data));
+        return response.data;
+    },
+
     // Check if user is authenticated
     isAuthenticated() {
         return !!localStorage.getItem('authToken');

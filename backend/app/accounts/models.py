@@ -51,7 +51,36 @@ class Company(AbstractUser):
         blank=True,
         verbose_name='Numéro SIREN/SIRET'
     )
-    
+
+    # ------------------------------------------------------------------
+    # Opérateur économique responsable (exigence DPP / ESPR)
+    # ------------------------------------------------------------------
+    OPERATOR_ROLE_CHOICES = [
+        ('MANUFACTURER', 'Fabricant'),
+        ('IMPORTER', 'Importateur'),
+        ('AUTHORISED_REP', 'Mandataire (représentant autorisé)'),
+        ('DISTRIBUTOR', 'Distributeur'),
+    ]
+    legal_name = models.CharField(
+        max_length=255, blank=True,
+        verbose_name='Raison sociale (opérateur)',
+        help_text="Nom légal de l'opérateur économique responsable du DPP."
+    )
+    operator_role = models.CharField(
+        max_length=20, choices=OPERATOR_ROLE_CHOICES, default='MANUFACTURER',
+        verbose_name="Rôle de l'opérateur"
+    )
+    eori_number = models.CharField(max_length=32, blank=True, verbose_name='Numéro EORI')
+    vat_number = models.CharField(max_length=32, blank=True, verbose_name='Numéro de TVA intracom.')
+    contact_email = models.EmailField(blank=True, verbose_name='Email de contact (opérateur)')
+    operator_phone = models.CharField(max_length=32, blank=True, verbose_name='Téléphone (opérateur)')
+    operator_website = models.URLField(blank=True, verbose_name='Site web (opérateur)')
+    operator_address_line1 = models.CharField(max_length=255, blank=True, verbose_name='Adresse (ligne 1)')
+    operator_address_line2 = models.CharField(max_length=255, blank=True, verbose_name='Adresse (ligne 2)')
+    operator_postal_code = models.CharField(max_length=20, blank=True, verbose_name='Code postal')
+    operator_city = models.CharField(max_length=100, blank=True, verbose_name='Ville')
+    operator_country = models.CharField(max_length=100, blank=True, verbose_name='Pays')
+
     # Status field
     STATUS_CHOICES = [
         ('ACTIVE', 'Active'),

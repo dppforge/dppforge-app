@@ -4,7 +4,8 @@ from .views import (
     ItemViewSet, SnapshotViewSet,
     DigitalTwinViewSet, PublicDigitalTwinViewSet,
     SupplierLinkViewSet,
-    PublicSupplierLinkView, PublicSupplierVerifyPasswordView, PublicSupplierSubmitView
+    PublicSupplierLinkView, PublicSupplierVerifyPasswordView, PublicSupplierSubmitView,
+    DppSchemaView,
 )
 from .export_views import (
     ExportAllZipView,
@@ -23,6 +24,8 @@ router.register(r'supplier-links', SupplierLinkViewSet, basename='supplierlink')
 
 urlpatterns = [
     path('', include(router.urls)),
+    # DPP sector schema registry (drives dynamic forms)
+    path('dpp/schemas/', DppSchemaView.as_view(), name='dpp-schemas'),
     # Public supplier link endpoints
     path('public/supplier/<str:token>/', PublicSupplierLinkView.as_view(), name='public-supplier-link'),
     path('public/supplier/<str:token>/verify-password/', PublicSupplierVerifyPasswordView.as_view(), name='public-supplier-verify-password'),

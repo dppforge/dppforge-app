@@ -80,3 +80,57 @@ export const EU_CERTIFICATION_SUGGESTIONS = [
 ];
 
 export const FLAT_EU_CATEGORY_OPTIONS = EU_REGULATORY_CATEGORIES.flatMap((group) => group.options);
+
+// Valeurs par défaut des champs réglementaires DPP (produit ET composant : modèle unifié).
+export const DPP_DEFAULTS = {
+    dpp_category: 'GENERIC',
+    commodity_code: '',
+    operator_role: '',
+    data_carrier_type: 'QR',
+    substances_of_concern: [],
+    recycled_content: {},
+    carbon_footprint: {},
+    durability: {},
+    repairability: {},
+    repair_instructions: '',
+    maintenance_instructions: '',
+    disassembly_instructions: '',
+    end_of_life_instructions: '',
+    recycling_instructions: '',
+    conformity_documentation: [],
+    specific_fields: {},
+};
+
+// Extrait les champs DPP d'un objet renvoyé par l'API (avec valeurs de repli).
+export const pickDpp = (src = {}) => ({
+    dpp_category: src.dpp_category || 'GENERIC',
+    commodity_code: src.commodity_code || '',
+    operator_role: src.operator_role || '',
+    data_carrier_type: src.data_carrier_type || 'QR',
+    substances_of_concern: src.substances_of_concern || [],
+    recycled_content: src.recycled_content || {},
+    carbon_footprint: src.carbon_footprint || {},
+    durability: src.durability || {},
+    repairability: src.repairability || {},
+    repair_instructions: src.repair_instructions || '',
+    maintenance_instructions: src.maintenance_instructions || '',
+    disassembly_instructions: src.disassembly_instructions || '',
+    end_of_life_instructions: src.end_of_life_instructions || '',
+    recycling_instructions: src.recycling_instructions || '',
+    conformity_documentation: src.conformity_documentation || [],
+    specific_fields: src.specific_fields || {},
+});
+
+// Catégories DPP (secteur) — pilotent le schéma de champs spécifiques.
+// Repli statique si l'API /api/dpp/schemas/ n'est pas encore chargée.
+export const DPP_CATEGORY_OPTIONS = [
+    { code: 'GENERIC', label: 'Générique (socle transversal)' },
+    { code: 'BATTERY', label: 'Batterie (UE 2023/1542)' },
+    { code: 'TEXTILE', label: 'Textile / Habillement (ESPR)' },
+    { code: 'ELECTRONICS', label: 'Électronique & EEE (ESPR)' },
+    { code: 'FURNITURE', label: 'Meuble (ESPR)' },
+    { code: 'IRON_STEEL', label: 'Fer & acier (ESPR)' },
+    { code: 'ALUMINIUM', label: 'Aluminium (ESPR)' },
+    { code: 'TYRES', label: 'Pneus (ESPR)' },
+    { code: 'MATTRESSES', label: 'Matelas (ESPR)' },
+];

@@ -118,6 +118,12 @@ export const productsService = {
         return response.data;
     },
 
+    // DPP sector schema registry (categories + sector-specific fields)
+    async getDppSchemas() {
+        const response = await api.get('/api/dpp/schemas/');
+        return response.data;
+    },
+
     // Supplier Links (authenticated - brand)
     async createSupplierLink(data) {
         const response = await api.post('/api/supplier-links/', data);

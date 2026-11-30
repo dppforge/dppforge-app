@@ -5,6 +5,8 @@ from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
+from django.http import JsonResponse
+
 from .models import Item, Snapshot, DigitalTwin, SupplierLink
 from .serializers import (
     ItemSerializer, ItemListSerializer,
@@ -14,6 +16,19 @@ from .serializers import (
     SupplierLinkSerializer, SupplierLinkCreateSerializer,
     SupplierSubmitSerializer,
 )
+from .dpp_schemas import full_registry
+from .jsonld import build_dpp_jsonld
+
+
+class DppSchemaView(APIView):
+    """
+    Expose le registre des schémas sectoriels DPP (catégories + champs spécifiques).
+    Consommé par le frontend pour générer dynamiquement les formulaires sectoriels.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        return Response(full_registry())
 
 
 class IsOwnerOrReadOnly(permissions.BasePermission):
@@ -150,6 +165,14 @@ class PublicDigitalTwinViewSet(viewsets.ReadOnlyModelViewSet):
         twin = get_object_or_404(DigitalTwin, pk=pk)
         serializer = self.get_serializer(twin)
         return Response(serializer.data)
+
+    @action(detail=True, methods=['get'], url_path='dpp.jsonld')
+    def dpp_jsonld(self, request, pk=None):
+        """Export brut du DPP au format JSON-LD (application/ld+json)."""
+        twin = get_object_or_404(DigitalTwin, pk=pk)
+        payload = (twin.snapshot.payload if twin.snapshot_id else None) or {}
+        doc = build_dpp_jsonld(payload, twin=twin)
+        return JsonResponse(doc, content_type='application/ld+json')
 
 
 class SupplierLinkViewSet(viewsets.ModelViewSet):

@@ -2,10 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { Button, Modal, Form, Alert, Badge, InputGroup, Spinner } from 'react-bootstrap';
 import { productsService } from '../services/products';
 import ListTable from '../components/ListTable';
-import ComponentForm from '../components/ComponentForm';
+import ItemForm from '../components/ItemForm';
 import CsvModal from '../components/CsvModal';
 import PageToolbar from '../components/PageToolbar';
 import { copyToClipboard } from '../utils/clipboard';
+import { DPP_DEFAULTS, pickDpp } from '../constants/regulatoryOptions';
 
 const ComponentList = () => {
     const [components, setComponents] = useState([]);
@@ -14,19 +15,20 @@ const ComponentList = () => {
     const [showCsvModal, setShowCsvModal] = useState(false);
     
     const [showModal, setShowModal] = useState(false);
+    const [dppSchemas, setDppSchemas] = useState(null);
     const [formData, setFormData] = useState({
         name: '',
         description: '',
         manufacturer: '',
         supplier: '',
         brand: '',
-        category: '',
         model_number: '',
         components: [],
         material_composition: {},
         certifications: [],
         origin_country: '',
         gtin: '',
+        ...DPP_DEFAULTS,
     });
 
     const [editingId, setEditingId] = useState(null);
@@ -54,6 +56,7 @@ const ComponentList = () => {
 
     useEffect(() => {
         loadComponents();
+        productsService.getDppSchemas().then(setDppSchemas).catch(() => {});
     }, []);
 
     const loadComponents = async () => {
@@ -103,13 +106,13 @@ const ComponentList = () => {
                 manufacturer: full.manufacturer || '',
                 supplier: full.supplier || '',
                 brand: full.brand || '',
-                category: full.category || '',
                 model_number: full.model_number || '',
                 components: full.components || [],
                 material_composition: full.material_composition || {},
                 certifications: full.certifications || [],
                 origin_country: full.origin_country || '',
                 gtin: full.gtin || '',
+                ...pickDpp(full),
             });
             setShowModal(true);
         } catch (err) {
@@ -156,13 +159,13 @@ const ComponentList = () => {
             manufacturer: '',
             supplier: '',
             brand: '',
-            category: '',
             model_number: '',
             components: [],
             material_composition: {},
             certifications: [],
             origin_country: '',
             gtin: '',
+            ...DPP_DEFAULTS,
         });
         setError('');
     };
@@ -389,17 +392,30 @@ const ComponentList = () => {
                             <span>Ce composant est en lecture seule car il a été validé.</span>
                         </Alert>
                     )}
-                    <ComponentForm
+                    <ItemForm
+                        variant="component"
                         formData={formData}
                         setFormData={setFormData}
-                        onSubmit={handleSubmit}
-                        onCancel={() => setShowModal(false)}
-                        loading={loading}
-                        readOnly={isReadOnlyModal}
-                        submitLabel="Sauvegarder"
-                        cancelLabel={isReadOnlyModal ? 'Fermer' : 'Annuler'}
-                        showSubmit={!isReadOnlyModal}
+                        dppSchemas={dppSchemas}
+                        disabled={isReadOnlyModal}
                     />
+
+                    <div className="d-flex justify-content-end gap-2 pt-3 border-top">
+                        <Button variant="light" type="button" onClick={() => setShowModal(false)}>
+                            {isReadOnlyModal ? 'Fermer' : 'Annuler'}
+                        </Button>
+                        {!isReadOnlyModal && (
+                            <Button
+                                variant="primary"
+                                type="button"
+                                disabled={loading}
+                                className="px-5 shadow-sm"
+                                onClick={() => handleSubmit({ preventDefault: () => {} })}
+                            >
+                                {loading ? 'Enregistrement...' : 'Sauvegarder'}
+                            </Button>
+                        )}
+                    </div>
                 </Modal.Body>
             </Modal>
 
