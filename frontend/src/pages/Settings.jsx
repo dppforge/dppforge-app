@@ -39,6 +39,14 @@ const Settings = () => {
     const [exportLoading, setExportLoading] = useState(false);
     const [exportStatus, setExportStatus] = useState({ type: '', message: '' });
 
+    // API keys state
+    const [apiKeys, setApiKeys] = useState([]);
+    const [apiKeyLoading, setApiKeyLoading] = useState(false);
+    const [newKeyName, setNewKeyName] = useState('');
+    const [newKeyExpires, setNewKeyExpires] = useState(''); // jours, vide = jamais
+    const [apiKeyStatus, setApiKeyStatus] = useState({ type: '', message: '' });
+    const [createdKey, setCreatedKey] = useState(null); // clé brute affichée une seule fois
+
     // Economic operator (DPP) state
     const [operator, setOperator] = useState({
         company_registration: '', legal_name: '', operator_role: 'MANUFACTURER',
@@ -61,7 +69,56 @@ const Settings = () => {
         loadEmailAddresses();
         loadSocialAccounts();
         loadOperatorProfile();
+        loadApiKeys();
     }, []);
+
+    const loadApiKeys = async () => {
+        try {
+            const data = await authService.getApiKeys();
+            setApiKeys(data || []);
+        } catch (err) {
+            console.error('Failed to load API keys:', err);
+        }
+    };
+
+    const handleCreateApiKey = async (e) => {
+        e.preventDefault();
+        if (!newKeyName.trim()) return;
+        setApiKeyLoading(true);
+        setApiKeyStatus({ type: '', message: '' });
+        setCreatedKey(null);
+        try {
+            const days = newKeyExpires ? parseInt(newKeyExpires, 10) : null;
+            const result = await authService.createApiKey(newKeyName.trim(), days);
+            setCreatedKey(result);
+            setApiKeyStatus({ type: 'success', message: 'Clé créée. Copiez-la maintenant, elle ne sera plus jamais affichée.' });
+            setNewKeyName('');
+            setNewKeyExpires('');
+            loadApiKeys();
+        } catch (err) {
+            setApiKeyStatus({ type: 'danger', message: err.response?.data?.detail || 'Erreur lors de la création de la clé.' });
+        } finally {
+            setApiKeyLoading(false);
+        }
+    };
+
+    const handleRevokeApiKey = async (keyId, name) => {
+        if (!window.confirm(`Révoquer définitivement la clé « ${name} » ? Les applications qui l'utilisent perdront l'accès immédiatement.`)) {
+            return;
+        }
+        try {
+            await authService.revokeApiKey(keyId);
+            setApiKeyStatus({ type: 'success', message: `Clé « ${name} » révoquée.` });
+            loadApiKeys();
+        } catch (err) {
+            setApiKeyStatus({ type: 'danger', message: 'Erreur lors de la révocation.' });
+        }
+    };
+
+    const copyToClipboard = (text) => {
+        navigator.clipboard?.writeText(text);
+        setApiKeyStatus({ type: 'success', message: 'Clé copiée dans le presse-papiers.' });
+    };
 
     const loadOperatorProfile = async () => {
         try {
@@ -706,6 +763,110 @@ const Settings = () => {
                                     Les fichiers CSV sont compatibles avec Excel, Google Sheets, et tout tableur.
                                 </p>
                             </div>
+                        </Card.Body>
+                    </Card>
+                </Tab>
+
+                {/* API Keys Tab */}
+                <Tab eventKey="apikeys" title="Clés API">
+                    <Card className="mb-3">
+                        <Card.Header>Clés d'API — connecter une application externe</Card.Header>
+                        <Card.Body>
+                            <Alert variant="light" className="small border">
+                                Utilisez une clé dans l'en-tête <code>Authorization: ApiKey &lt;clé&gt;</code>.
+                                La clé brute n'est affichée <strong>qu'une seule fois</strong> à la création :
+                                copiez-la immédiatement. Elle donne les mêmes droits que votre compte.
+                            </Alert>
+
+                            {apiKeyStatus.message && <Alert variant={apiKeyStatus.type}>{apiKeyStatus.message}</Alert>}
+
+                            {createdKey && (
+                                <Alert variant="warning">
+                                    <strong>Nouvelle clé « {createdKey.name} » :</strong>
+                                    <div className="d-flex align-items-center gap-2 mt-2">
+                                        <code className="flex-grow-1 text-break user-select-all" style={{ wordBreak: 'break-all' }}>
+                                            {createdKey.key}
+                                        </code>
+                                        <Button size="sm" variant="outline-dark" onClick={() => copyToClipboard(createdKey.key)}>
+                                            Copier
+                                        </Button>
+                                    </div>
+                                    <div className="small mt-1 text-muted">
+                                        Préfixe : {createdKey.prefix}… — {createdKey.expires_at ? `expire le ${new Date(createdKey.expires_at).toLocaleString()}` : "n'expire jamais"}
+                                    </div>
+                                </Alert>
+                            )}
+
+                            <Form onSubmit={handleCreateApiKey} className="mb-4">
+                                <Row className="g-2 align-items-end">
+                                    <Col md={5}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Nom de la clé</Form.Label>
+                                            <Form.Control
+                                                size="sm"
+                                                type="text"
+                                                required
+                                                value={newKeyName}
+                                                onChange={(e) => setNewKeyName(e.target.value)}
+                                                placeholder="Ex : ERP production"
+                                            />
+                                        </Form.Group>
+                                    </Col>
+                                    <Col md={4}>
+                                        <Form.Group className="mb-0">
+                                            <Form.Label className="small mb-1">Expiration (jours, vide = jamais)</Form.Label>
+                                            <Form.Control
+                                                size="sm"
+                                                type="number"
+                                                min="1"
+                                                value={newKeyExpires}
+                                                onChange={(e) => setNewKeyExpires(e.target.value)}
+                                                placeholder="Jamais"
+                                            />
+                                        </Form.Group>
+                                    </Col>
+                                    <Col md={3}>
+                                        <Button size="sm" variant="primary" type="submit" disabled={apiKeyLoading || !newKeyName.trim()}>
+                                            {apiKeyLoading ? 'Création…' : 'Générer une clé'}
+                                        </Button>
+                                    </Col>
+                                </Row>
+                            </Form>
+
+                            <h6 className="text-muted text-uppercase small fw-bold mb-2">Clés existantes</h6>
+                            {apiKeys.length > 0 ? (
+                                <ListGroup variant="flush">
+                                    {apiKeys.map((k) => (
+                                        <ListGroup.Item key={k.id} className="d-flex justify-content-between align-items-center">
+                                            <div>
+                                                <div>
+                                                    <strong>{k.name}</strong>{' '}
+                                                    <code className="small">{k.prefix}…</code>{' '}
+                                                    {k.is_active
+                                                        ? <Badge bg="success">Active</Badge>
+                                                        : <Badge bg="secondary">Révoquée</Badge>}
+                                                </div>
+                                                <small className="text-muted">
+                                                    Créée le {new Date(k.created_at).toLocaleString()}
+                                                    {' — '}{k.expires_at ? `expire le ${new Date(k.expires_at).toLocaleString()}` : 'n\'expire jamais'}
+                                                    {k.last_used_at && ` — dernière utilisation le ${new Date(k.last_used_at).toLocaleString()}`}
+                                                </small>
+                                            </div>
+                                            {k.is_active && (
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline-danger"
+                                                    onClick={() => handleRevokeApiKey(k.id, k.name)}
+                                                >
+                                                    Révoquer
+                                                </Button>
+                                            )}
+                                        </ListGroup.Item>
+                                    ))}
+                                </ListGroup>
+                            ) : (
+                                <p className="text-muted mb-0">Aucune clé d'API pour le moment.</p>
+                            )}
                         </Card.Body>
                     </Card>
                 </Tab>

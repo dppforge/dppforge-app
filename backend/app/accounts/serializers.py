@@ -51,6 +51,14 @@ class CustomRegisterSerializer(RegisterSerializer):
     username = serializers.CharField(required=False, allow_blank=True)
     company_name = serializers.CharField(required=True, max_length=255)
     company_registration = serializers.CharField(required=False, allow_blank=True, max_length=100)
+
+    def validate_email(self, value):
+        # Evite le 500 (IntegrityError) si un compte existe deja avec cet email :
+        # on renvoie un 400 propre que l'UI affiche directement.
+        if Company.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError("Un compte existe déjà avec cet email. Connectez-vous ou utilisez un autre email.")
+        return value
+
     def get_cleaned_data(self):
         data = super().get_cleaned_data()
         data['company_name'] = self.validated_data.get('company_name', '')
@@ -105,3 +113,25 @@ class ContactSerializer(serializers.Serializer):
     subject = serializers.CharField(max_length=255, required=False, allow_blank=True)
     message = serializers.CharField(max_length=5000, required=True)
     company = serializers.CharField(max_length=255, required=False, allow_blank=True)
+
+
+# ----------------------------------------------------------------------
+# Clés d'API (API keys longue durée pour connecter une application externe)
+# ----------------------------------------------------------------------
+from .models import ApiKey
+
+
+class ApiKeySerializer(serializers.ModelSerializer):
+    """Lecture seule : la clé brute n'est JAMAIS renvoyée (seulement son préfixe)."""
+    is_active = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = ApiKey
+        fields = ['id', 'name', 'prefix', 'created_at', 'expires_at', 'revoked_at', 'last_used_at', 'is_active']
+        read_only_fields = fields
+
+
+class ApiKeyCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=100)
+    # durée de vie en jours ; absent/null = n'expire jamais
+    expires_in_days = serializers.IntegerField(required=False, allow_null=True, min_value=1)

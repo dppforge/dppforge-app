@@ -186,6 +186,28 @@ export const authService = {
     async makePrimaryEmail(email) {
         const response = await api.post('/api/auth/social/emails/primary/', { email });
         return response.data;
+    },
+
+    // --- Clés d'API (applications externes) ---
+
+    // Lister les clés du compte (préfixe uniquement, jamais la clé brute)
+    async getApiKeys() {
+        const response = await api.get('/api/auth/api-keys/');
+        return response.data;
+    },
+
+    // Créer une clé. Retourne { key: <brute>, ... } — la clé brute n'est renvoyée qu'ici.
+    async createApiKey(name, expiresInDays = null) {
+        const payload = { name };
+        if (expiresInDays) payload.expires_in_days = expiresInDays;
+        const response = await api.post('/api/auth/api-keys/', payload);
+        return response.data;
+    },
+
+    // Révoquer une clé (irréversible)
+    async revokeApiKey(keyId) {
+        const response = await api.post(`/api/auth/api-keys/${keyId}/revoke/`);
+        return response.data;
     }
 };
 

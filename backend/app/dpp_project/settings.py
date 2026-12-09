@@ -95,12 +95,17 @@ WSGI_APPLICATION = 'dpp_project.wsgi.application'
 
 # Database
 # https://docs.djangoproject.com/en/4.2/ref/settings/#databases
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': '/data/db.sqlite3',
-    }       
-}    
+# DATABASE_URL (postgres://...) est prioritaire ; fallback SQLite pour dev local sans docker.
+_db_url = config('DATABASE_URL', default='')
+if _db_url:
+    DATABASES = {'default': dj_database_url.parse(_db_url, conn_max_age=600)}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': '/data/db.sqlite3',
+        }
+    }
 
 # Password validation
 # https://docs.djangoproject.com/en/4.2/ref/settings/#auth-password-validators
@@ -139,6 +144,11 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATIC_ROOT = '/django_static/'
 
+# Stockage des JSON de digital twins (external_storage.py).
+# En conteneur le code vit en /app, donc le chemin par défaut relatif au fichier
+# ne fonctionne pas : on force TWIN_STORAGE_DIR=/data/twins via le compose.
+TWIN_STORAGE_DIR = config('TWIN_STORAGE_DIR', default=None)
+
 MEDIA_URL = 'media/'
 MEDIA_ROOT = '/media/'
 
@@ -153,6 +163,9 @@ AUTH_USER_MODEL = 'accounts.Company'
 # REST Framework
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
+        # Clés d'API longues (Authorization: ApiKey <cle>) — pour connecter une appli externe
+        'accounts.authentication.ApiKeyAuthentication',
+        # Token de session web (Authorization: Token <cle>) — dj-rest-auth
         'rest_framework.authentication.TokenAuthentication',
         'rest_framework.authentication.SessionAuthentication',
     ],
@@ -202,7 +215,18 @@ REST_AUTH = {
 EMAIL_BACKEND = config('EMAIL_BACKEND', default='django.core.mail.backends.smtp.EmailBackend')
 EMAIL_HOST = config('EMAIL_HOST', default='')
 EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
-EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
+
+
+def _env_bool(name, default=False):
+    # cast=bool de django-environ ne parse pas fiablement "False"/"True" selon les
+    # versions (bool("False") == True) : parsing explicite.
+    return str(config(name, default=default)).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+EMAIL_USE_TLS = _env_bool('EMAIL_USE_TLS', True)   # STARTTLS, ex: port 587
+EMAIL_USE_SSL = _env_bool('EMAIL_USE_SSL', False)  # SSL/TLS direct, ex: OVH ssl0.ovh.net:465
+if EMAIL_USE_SSL:
+    EMAIL_USE_TLS = False  # Django: TLS et SSL sont mutuellement exclusifs
 EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
 EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
 DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='DPPForge <contact@dppforge.com>')

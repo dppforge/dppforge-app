@@ -7,6 +7,7 @@ from django.shortcuts import redirect
 from django.conf import settings
 from django.conf.urls.static import static
 from accounts import views as accounts_views
+from accounts.api_keys_views import ApiKeyListCreateView, ApiKeyRevokeView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -14,8 +15,14 @@ urlpatterns = [
     # API endpoints
     path('api/', include('products.urls')),
     path('api/dashboard/', include('dashboard.urls')),
-    path('contact', accounts_views.ContactView.as_view(), name='contact'),
-    
+    # /contact désactivé : la landing (projet 21) a son propre microservice
+    # d'envoi de mail (captcha + SMTP), découplé du produit.
+    # path('contact', accounts_views.ContactView.as_view(), name='contact'),
+
+    # API keys (gestion des clés longue durée : Authorization: ApiKey <cle>)
+    path('api/auth/api-keys/', ApiKeyListCreateView.as_view(), name='api_keys_list_create'),
+    path('api/auth/api-keys/<uuid:key_id>/revoke/', ApiKeyRevokeView.as_view(), name='api_key_revoke'),
+
     # Authentication with dj-rest-auth
     path('api/auth/password/reset/confirm/', accounts_views.CustomPasswordResetConfirmView.as_view(), name='password_reset_confirm_api'),
     path('api/auth/', include('dj_rest_auth.urls')),

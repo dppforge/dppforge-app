@@ -1,6 +1,9 @@
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+from django.utils import timezone
 import uuid
+import secrets
+import hashlib
 
 
 class CompanyManager(BaseUserManager):
@@ -58,7 +61,7 @@ class Company(AbstractUser):
     OPERATOR_ROLE_CHOICES = [
         ('MANUFACTURER', 'Fabricant'),
         ('IMPORTER', 'Importateur'),
-        ('AUTHORISED_REP', 'Mandataire (représentant autorisé)'),
+        ('AUTORISED_REP', 'Mandataire (représentant autorisé)'),
         ('DISTRIBUTOR', 'Distributeur'),
     ]
     legal_name = models.CharField(
@@ -123,6 +126,9 @@ class Company(AbstractUser):
         from allauth.account.models import EmailAddress
         EmailAddress.objects.filter(user=self).delete()
         
+        # Revoke API keys
+        self.api_keys.update(revoked_at=timezone.now())
+        
         self.save()
     
     # Custom manager
@@ -138,3 +144,81 @@ class Company(AbstractUser):
     
     def __str__(self):
         return f"{self.company_name} ({self.email})"
+
+
+def _hash_key(raw_key: str) -> str:
+    """Hash a raw API key for storage (SHA-256). The raw key is only shown once at creation."""
+    return hashlib.sha256(raw_key.encode('utf-8')).hexdigest()
+
+
+class ApiKey(models.Model):
+    """
+    Long-lived API key attached to a Company (user) account.
+
+    Usage: `Authorization: ApiKey <raw_key>`
+
+    - The raw key is generated once and only its SHA-256 hash is stored.
+    - `expires_at` may be null (= never expires).
+    - `revoked_at` set = key disabled (revocation).
+    - `prefix` allows identifying the key in lists without exposing it.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name='api_keys',
+    )
+    name = models.CharField(max_length=100, help_text="Human-readable label (ex: 'ERP prod')")
+    prefix = models.CharField(max_length=12, editable=False, help_text="First chars of the raw key, for display")
+    key_hash = models.CharField(max_length=64, unique=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(null=True, blank=True, help_text="Null = jamais")
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Clé API'
+        verbose_name_plural = 'Clés API'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.name} ({self.prefix}…) pour {self.user}"
+
+    @classmethod
+    def generate(cls, user: Company, name: str, expires_at=None) -> tuple['ApiKey', str]:
+        """Create a new API key. Returns (instance, raw_key). raw_key is shown ONCE."""
+        raw_key = f"dppk_{secrets.token_urlsafe(32)}"
+        obj = cls.objects.create(
+            user=user,
+            name=name,
+            prefix=raw_key[:12],
+            key_hash=_hash_key(raw_key),
+            expires_at=expires_at,
+        )
+        return obj, raw_key
+
+    @classmethod
+    def authenticate(cls, raw_key: str):
+        """Return (user, api_key) if the raw key is valid, else (None, None)."""
+        if not raw_key:
+            return None, None
+        obj = cls.objects.select_related('user').filter(key_hash=_hash_key(raw_key)).first()
+        if obj is None:
+            return None, None
+        if obj.revoked_at is not None:
+            return None, None
+        if obj.expires_at is not None and obj.expires_at <= timezone.now():
+            return None, None
+        if not obj.user.is_active or obj.user.status == 'DELETED':
+            return None, None
+        obj.last_used_at = timezone.now()
+        obj.save(update_fields=['last_used_at'])
+        return obj.user, obj
+
+    @property
+    def is_active(self) -> bool:
+        if self.revoked_at is not None:
+            return False
+        if self.expires_at is not None and self.expires_at <= timezone.now():
+            return False
+        return True

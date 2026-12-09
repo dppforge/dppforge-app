@@ -1,0 +1,179 @@
+# DPPForge - Docker Compose unique
+# Usage: docker compose --env-file .env up -d --build
+#
+# Un port dedie par composant exposé (plage autorisée sur l'hôte : 8020-8029) :
+#   - ${BACKEND_PORT:-8020}  -> backend Django/gunicorn (API + admin)
+#   - ${FRONTEND_PORT:-8022} -> frontend React (build + statique, nginx interne)
+#   - ${MINIO_CONSOLE_BIND:-} ${MINIO_CONSOLE_PORT:-8021} -> console web MinIO
+# Bind par defaut 0.0.0.0 (dev local) ; mettre 127.0.0.1 dans .env.prod sur le
+# serveur (les ports ne sont alors joignables que via le reverse-proxy nginx).
+# Note: docker-compose v1 n'accepte pas un bind vide, d'ou le 0.0.0.0 par defaut.
+#
+# Jamais exposés sur l'hôte : PostgreSQL (:5432) et l'API S3 MinIO (:9000),
+# accessibles uniquement sur le réseau interne dppforge-net.
+#
+# Le reverse-proxy / LB (nginx/haproxy devant front+back) est un composant
+# futur, volontairement absent ici.
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: dppforge-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dppforge}
+      POSTGRES_USER: ${POSTGRES_USER:-dppforge}
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requis}"
+    volumes:
+      - dppforge-pgdata:/var/lib/postgresql/data
+    networks: [dppforge-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-dppforge}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    container_name: dppforge-minio
+    # Optionnel : demarrer avec --profile minio (console 8021).
+    # Inutile tant que le backend n'utilise pas DPP_VAULT (twins sur /data/twins).
+    # ATTENTION: les images minio recentes plantent sur les vieux CPU
+    # (glibc x86-64-v2) genre Atom N2800 du serveur OVH.
+    profiles: ["minio"]
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD requis}"
+    volumes:
+      - dppforge-minio:/data
+    ports:
+      - "${MINIO_CONSOLE_BIND:-0.0.0.0}:${MINIO_CONSOLE_PORT:-8021}:9001"
+    networks: [dppforge-net]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: dppforge-minio-init
+    profiles: ["minio"]
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - 'mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" && mc mb --ignore-existing local/"$$DPP_VAULT_BUCKET" && mc anonymous set download local/"$$DPP_VAULT_BUCKET" && echo "Bucket DPP vault pret"'
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD requis}"
+      DPP_VAULT_BUCKET: ${DPP_VAULT_BUCKET:-dpp-vault}
+    networks: [dppforge-net]
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    # image taguée explicitement : permet de pousser une image buildée ailleurs
+    # (ex: build local -> docker save/load -> up sans --build sur le serveur)
+    image: ${BACKEND_IMAGE:-dppforge-backend:local}
+    container_name: dppforge-backend
+    restart: unless-stopped
+    # PAS de env_file ici : seules les variables listées ci-dessous entrent dans
+    # le conteneur (whitelist). Le fichier .env complet ne sert qu'à
+    # l'INTERPOLATION de ce compose, via --env-file (ou le symlink .env local ->
+    # ../22-DPPForge-admin/env/app/.env.dev ; sur le serveur: --env-file .env.prod
+    # envoyé depuis ../22-DPPForge-admin/env/app/.env.prod).
+    environment:
+      # --- Django core (lus via django-environ config() dans settings.py) ---
+      SECRET_KEY: "${SECRET_KEY:?SECRET_KEY requis}"
+      DEBUG: ${DEBUG:-True}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      SITE_ID: ${SITE_ID:-1}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8022}
+      BACKEND_URL: ${BACKEND_URL:-http://localhost:8020}
+      DPP_ID_BASE_URL: ${DPP_ID_BASE_URL:-http://localhost:8020}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8022}
+      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:8022}
+      # --- Email (SMTP) ---
+      EMAIL_BACKEND: ${EMAIL_BACKEND:-django.core.mail.backends.smtp.EmailBackend}
+      EMAIL_HOST: ${EMAIL_HOST:-}
+      EMAIL_PORT: ${EMAIL_PORT:-465}
+      EMAIL_USE_SSL: ${EMAIL_USE_SSL:-True}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-False}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      DEFAULT_FROM_EMAIL: "${DEFAULT_FROM_EMAIL:-DPPForge <contact@dppforge.com>}"
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-contact@dppforge.com}
+      # --- OAuth ---
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_SECRET: ${GOOGLE_SECRET:-}
+      MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+      MICROSOFT_SECRET: ${MICROSOFT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_SECRET: ${GITHUB_SECRET:-}
+      # --- Comptes init (lus via os.environ dans entrypoint.sh) ---
+      DJANGO_SUPERUSER_USERNAME: ${DJANGO_SUPERUSER_USERNAME:-}
+      DJANGO_SUPERUSER_EMAIL: ${DJANGO_SUPERUSER_EMAIL:-}
+      DJANGO_SUPERUSER_PASSWORD: ${DJANGO_SUPERUSER_PASSWORD:-}
+      GUEST_USERNAME: ${GUEST_USERNAME:-}
+      GUEST_EMAIL: ${GUEST_EMAIL:-}
+      GUEST_PASSWORD: ${GUEST_PASSWORD:-}
+      # --- Calculés/forcés par le compose (ne PAS définir dans le .env) ---
+      DATABASE_URL: "postgres://${POSTGRES_USER:?requis}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requis}@db:5432/${POSTGRES_DB:-dppforge}"
+      # Stockage des JSON de twins : volume persistant (dans le conteneur le code est en /app,
+      # donc le calcul de parents[3] ne marche pas — on force le chemin)
+      TWIN_STORAGE_DIR: /data/twins
+      DPP_VAULT_ENDPOINT_URL: ${DPP_VAULT_ENDPOINT_URL:-http://minio:9000}
+      DPP_VAULT_ACCESS_KEY: "${DPP_VAULT_ACCESS_KEY:-${MINIO_ROOT_USER:-minioadmin}}"
+      DPP_VAULT_SECRET_KEY: "${DPP_VAULT_SECRET_KEY:-${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD requis}}"
+      DPP_VAULT_BUCKET: ${DPP_VAULT_BUCKET:-dpp-vault}
+      DPP_VAULT_PUBLIC_BASE_URL: ${DPP_VAULT_PUBLIC_BASE_URL:-}
+    volumes:
+      # En local: volumes nommés. Sur le serveur (OVH), définir dans .env.prod :
+      #   STATIC_DIR=/opt/dpp_forge/django_static  (servi par le nginx de l'hôte)
+      #   MEDIA_DIR=/opt/dpp_forge/media
+      #   DATA_DIR=/opt/dpp_forge/data             (backups facilités)
+      - ${STATIC_DIR:-dppforge-static}:/django_static
+      - ${MEDIA_DIR:-dppforge-media}:/media
+      - ${DATA_DIR:-dppforge-data}:/data
+    ports:
+      - "${BACKEND_BIND:-0.0.0.0}:${BACKEND_PORT:-8020}:8000"
+    networks: [dppforge-net]
+    depends_on:
+      db:
+        condition: service_healthy
+      # minio-init retiré : minio est optionnel (profile "minio"), le backend
+      # ne doit pas en dépendre sinon il demarrerait a chaque up.
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        REACT_APP_API_URL: ${REACT_APP_API_URL:-}
+        PUBLIC_URL: ${PUBLIC_URL:-}
+    image: ${FRONTEND_IMAGE:-dppforge-frontend:local}
+    container_name: dppforge-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_BIND:-0.0.0.0}:${FRONTEND_PORT:-8022}:80"
+    networks: [dppforge-net]
+    depends_on:
+      - backend
+
+networks:
+  dppforge-net:
+    name: dppforge-net
+    driver: bridge
+
+volumes:
+  dppforge-pgdata:
+  dppforge-minio:
+  dppforge-static:
+  dppforge-media:
+  dppforge-data:

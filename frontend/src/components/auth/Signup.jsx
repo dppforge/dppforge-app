@@ -48,12 +48,18 @@ const Signup = () => {
         } catch (err) {
             const errors = err.response?.data;
             if (errors && typeof errors === 'object') {
-                const errorMessages = Object.entries(errors)
-                    .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : value}`)
-                    .join(' | ');
-                setError(errorMessages);
+                // Champs simples (email, password1...) : on affiche juste le message,
+                // sans le nom technique du champ.
+                const messages = Object.entries(errors).map(([key, value]) => {
+                    const text = Array.isArray(value) ? value.join(', ') : value;
+                    if (key === 'non_field_errors' || key === 'email' || key.startsWith('password')) return text;
+                    return `${key}: ${text}`;
+                });
+                setError(messages.join(' | '));
             } else if (typeof errors === 'string') {
                 setError(errors);
+            } else if (err.response?.status === 500) {
+                setError('Erreur serveur lors de la création du compte. Réessayez dans un instant.');
             } else {
                 setError('Erreur lors de la création du compte.');
             }
