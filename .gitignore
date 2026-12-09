@@ -64,3 +64,8 @@ frontend/yarn.lock
 qr_codes/
 
 backend/env
+
+# données locales des twins (ne jamais commiter)
+data/
+README-feature-twin.md
+.local-backup-*/
