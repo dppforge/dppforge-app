@@ -8,11 +8,13 @@ from django.conf import settings
 from django.conf.urls.static import static
 from accounts import views as accounts_views
 from accounts.api_keys_views import ApiKeyListCreateView, ApiKeyRevokeView
+from dpp_project import views as project_views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    
+
     # API endpoints
+    path('api/health/', project_views.health, name='health'),
     path('api/', include('products.urls')),
     path('api/dashboard/', include('dashboard.urls')),
     # /contact désactivé : la landing (projet 21) a son propre microservice
