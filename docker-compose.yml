@@ -141,6 +141,7 @@ services:
       - ${STATIC_DIR:-dppforge-static}:/django_static
       - ${MEDIA_DIR:-dppforge-media}:/media
       - ${DATA_DIR:-dppforge-data}:/data
+      - ./VERSION:/app/VERSION:ro
     ports:
       - "${BACKEND_BIND:-0.0.0.0}:${BACKEND_PORT:-8020}:8000"
     networks: [dppforge-net]

@@ -9,6 +9,19 @@ import dj_database_url
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+
+def _read_app_version():
+    env_version = config('APP_VERSION', default='')
+    if env_version:
+        return env_version
+    for candidate in (BASE_DIR.parent.parent / 'VERSION', BASE_DIR.parent / 'VERSION'):
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8').strip()
+    return '0.1.0'
+
+
+APP_VERSION = _read_app_version()
+
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = config('SECRET_KEY', default='dev-secret-key-please-change')
 
